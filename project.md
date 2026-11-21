@@ -64,10 +64,10 @@ Principles:
 | Interface | Botex NETcon 8-3, IP 2.0.0.10, outputs labelled 0–7 |
 | Mac adapter | AX88179B, IP 2.0.0.1, netmask 255.0.0.0 |
 | Universe numbering | Botex label = Art-Net universe = OLA universe (verified by sweep) |
-| Universe used by LichtWerk | 5 (only universe allowed in `config/app.json`) |
+| Default LichtWerk universe | 6 (Port 7, as confirmed in the supervised test) |
 | Resolume | Uses other universes; must not be disturbed |
 
-### Patch (universe 5)
+### Default patch (universe 6)
 
 | Fixture id | Model | Mode | Addresses | Group |
 |---|---|---|---|---|
@@ -105,11 +105,14 @@ MIDI controllers ──► MIDI adapter ──► controller logic ──► sam
 - **Backend:** Python 3.13, FastAPI, Pydantic, mido + python-rtmidi (MIDI). Code in `backend/lichtwerk/`, tests in `backend/tests/`.
 - **Frontend:** React + TypeScript + Vite in `frontend/`. It only displays and sends commands; it polls the API (no WebSocket yet).
 - **Output:** `output.py` has the simulated adapter and the OLA HTTP adapter. Only allowed universes can be armed.
+- **Output refresh:** while real output is enabled, the central tick republishes the current effective output through OLA approximately once per second, including during blackout. Only allowed universes reach hardware; a delivery error still requires manual Retry.
+- **Network settings:** the Network tab before Dimensions saves the Mac Art-Net interface IP and a single universe for all patched fixtures. Changes apply on restart without altering fixture addresses or scenes. The application preserves unrelated OLA port mappings and never reconfigures an already-running OLA daemon; it checks that daemon's interface and Art-Net/OLA universe before enabling output. A mismatch requires correcting OLA and using Retry. Receiver discovery is informational, not proof of fixture reception.
 - **Configuration files** (JSON, validated at startup, saved atomically with a `.bak`):
 
 | File | Content |
 |---|---|
 | `config/app.json` | Output mode, allowed universes, MIDI settings, `max_strobe` |
+| `config/network.json` | Selected Art-Net interface and single lighting universe (applied on restart) |
 | `config/fixtures/*.json` | Fixture definitions (modes, channels, ranges) |
 | `config/patch.json` | Patched fixtures and groups |
 | `config/room.json` | Room size, targets, zones |
@@ -275,7 +278,7 @@ Strobe uses the fixtures' **own strobe channel**, never software flashing (DMX/n
 
 The APC40 has a **fixed operating logic** (below); only the scene pads are freely assignable. All numbers are from the protocol document (v1.2); MIDI channels below are 0-based as in the document.
 
-**Startup:** on connect, send the introduction SysEx for *Alternate Ableton Live mode* (`F0 47 7F 29 60 00 04 42 <ver> <ver> <bugfix> F7`): all buttons momentary, the app controls every LED. *Implemented:* sent automatically on every connect (app start, re-plug), confirmed on the real APC40 (it answers with its fader positions); see `backend/lichtwerk/apc40.py`.
+**Startup:** on connect, send the introduction SysEx for *Alternate Ableton Live mode* (`F0 47 7F 29 60 00 04 42 <ver> <ver> <bugfix> F7`): all buttons momentary, the app controls every LED. Sent automatically on every connect (app start, re-plug), confirmed on the real APC40 (it answers with its fader positions); see `backend/lichtwerk/apc40.py`. Track, haze pump and master faders enter soft pickup on each connection: their reported physical position is displayed, and they must cross the current software level before affecting output. On-screen faders remain direct controls.
 
 **Channel strips:**
 
@@ -310,9 +313,9 @@ The on-screen 2x2 strip buttons are numbered / A/B on the top row and STROBE / F
 **Group vs. single mode** (heads: tracks 2–4, spots: tracks 5–7):
 - Group mode is the start state: the group's numbered button is lit, the single buttons are dark, the group strip controls both fixtures, single strips are ignored.
 - Pressing a dark single button switches to single mode: single buttons lit, group button dark, each fixture follows its own strip. Pressing the group button switches back.
-- The mode covers the whole strip (fader, saturation, flash, strobe, colour). After a switch, the current fader position of the newly active strip applies immediately (faders are not motorised, so the light can jump).
+- The mode covers the whole strip (fader, saturation, flash, strobe, colour). After a switch, the newly active strip's stored fader position applies immediately unless it is in pickup; faders are not motorised, so an attached fader can make the light jump.
 - LED bar (track 1) and hazer (track 8) are always active when patched.
-- Every strip keeps its **own** set points (fader, saturation, colour, white, strobe, device knobs). Moving a group strip does not change the single strips' values and vice versa, so the on-screen values always match the physical (non-motorised) controls. On a mode switch, the newly active strips' stored set points are applied.
+- Every strip keeps its **own** set points (fader, saturation, colour, white, strobe, device knobs). Moving a group strip does not change the single strips' values and vice versa. On a mode switch, the newly active strips' stored set points are applied unless their faders are in pickup.
 
 **Clip stop selection:** only one clip stop can be on (lit). Pressing the lit one again deselects. When a channel is selected:
 - **Pads = colours** for that channel: 8 columns of hues (red, orange, yellow, green, cyan, blue, purple, magenta) × 5 rows from saturated to pastel; one pad is "white" (uses the W LED where present). Each pad lights in its colour. Moving-head rings are excluded.
@@ -345,7 +348,7 @@ The on-screen 2x2 strip buttons are numbered / A/B on the top row and STROBE / F
 - Pad note layout: the **bottom** pad row sends notes 0–7, the top-left pad note 32 (*confirmed on the real APC40*).
 - Device-knob MIDI channel in Alternate mode (the app accepts any channel).
 - Knob rings are sent on channel 1. Pan/tilt knobs are absolute 0–127 (coarse, about 4° pan per step).
-- For 1 s after the APC40 connects, its fader/knob positions are only remembered, not applied, so plugging it in does not make the lights jump.
+- For 1 s after the APC40 connects, its fader/knob positions are only remembered, not applied. Afterwards the track, haze pump and master faders remain in pickup until caught, so connecting or moving an unmatched fader does not make the output jump.
 
 **Implemented in:** `backend/lichtwerk/apc40.py` (protocol numbers, palette), `apc40_control.py` (fixed logic), `apc40_feedback.py` (LEDs), `apc40_pads.py` (scene pads), `apc40_api.py` (`/api/apc40`), `frontend/src/Apc40View.tsx` (on-screen APC40).
 

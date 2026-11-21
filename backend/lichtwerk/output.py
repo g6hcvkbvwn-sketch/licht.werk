@@ -1,7 +1,8 @@
 """DMX output boundary and simulation adapter."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from threading import RLock
 from typing import Optional, Protocol
 from urllib.error import URLError
 from urllib.parse import urlencode
@@ -84,17 +85,23 @@ class GatedDmxOutput:
     failure disarms the gate (fail safe) and is kept for diagnostics.
     """
 
-    def __init__(self, real_output: DmxOutput, allowed_universes: Sequence[int]) -> None:
+    def __init__(
+        self, real_output: DmxOutput, allowed_universes: Sequence[int],
+        *, check_before_arm: Optional[Callable[[], None]] = None,
+    ) -> None:
         if not allowed_universes:
             raise ValueError("Select at least one universe that real output may use.")
         self._real = real_output
+        self._check_before_arm = check_before_arm
+        self._lock = RLock()
         self._allowed = tuple(sorted(allowed_universes))
         self._armed = False
         self._last_error: Optional[str] = None
 
     @property
     def armed(self) -> bool:
-        return self._armed
+        with self._lock:
+            return self._armed
 
     @property
     def allowed_universes(self) -> tuple[int, ...]:
@@ -102,30 +109,42 @@ class GatedDmxOutput:
 
     @property
     def last_error(self) -> Optional[str]:
-        return self._last_error
+        with self._lock:
+            return self._last_error
 
     def arm(self) -> None:
-        self._last_error = None
-        self._armed = True
+        with self._lock:
+            self._last_error = None
+            if self._check_before_arm is not None:
+                try:
+                    self._check_before_arm()
+                except OutputError as error:
+                    self._armed = False
+                    self._last_error = str(error)
+                    logger.error("Real output not enabled: %s", error)
+                    return
+            self._armed = True
 
     def disarm(self) -> None:
         """Stop sending, after a best-effort zeroing of every allowed universe."""
-        was_armed = self._armed
-        self._armed = False
-        if was_armed:
-            for universe in self._allowed:
-                try:
-                    self._real.send_universe(universe, (0,) * DMX_SLOT_COUNT)
-                except (OutputError, OSError) as error:
-                    self._last_error = str(error)
-                    logger.error("Could not zero universe %s while disarming: %s", universe, error)
+        with self._lock:
+            was_armed = self._armed
+            self._armed = False
+            if was_armed:
+                for universe in self._allowed:
+                    try:
+                        self._real.send_universe(universe, (0,) * DMX_SLOT_COUNT)
+                    except (OutputError, OSError) as error:
+                        self._last_error = str(error)
+                        logger.error("Could not zero universe %s while disarming: %s", universe, error)
 
     def send_universe(self, universe: int, slots: Sequence[int]) -> None:
-        if not self._armed or universe not in self._allowed:
-            return
-        try:
-            self._real.send_universe(universe, slots)
-        except (OutputError, OSError) as error:
-            self._armed = False
-            self._last_error = str(error)
-            logger.error("Real output disarmed after failure: %s", error)
+        with self._lock:
+            if not self._armed or universe not in self._allowed:
+                return
+            try:
+                self._real.send_universe(universe, slots)
+            except (OutputError, OSError) as error:
+                self._armed = False
+                self._last_error = str(error)
+                logger.error("Real output disarmed after failure: %s", error)

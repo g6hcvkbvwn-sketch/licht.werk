@@ -134,14 +134,14 @@ def test_patch_file_errors_name_the_file(tmp_path: Path) -> None:
         load_patch(path, LIBRARY, [5])
 
 
-def test_bundled_patch_places_led_bar_on_universe_5_address_1() -> None:
+def test_bundled_patch_places_led_bar_on_universe_6_address_1() -> None:
     settings = load_config()
     patch = load_patch(
         DEFAULT_PATCH_PATH, load_fixture_library(DEFAULT_FIXTURES_DIR), settings.universes
     )
     bar = patch.get("led-bar-1")
 
-    assert (bar.patch.universe, bar.patch.start_address, bar.mode.name) == (5, 1, "6Ch")
+    assert (bar.patch.universe, bar.patch.start_address, bar.mode.name) == (6, 1, "6Ch")
 
 
 def test_bundled_patch_has_no_overlaps_and_uses_chosen_modes() -> None:

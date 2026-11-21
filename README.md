@@ -35,18 +35,18 @@ python -m lichtwerk serve
 
 The API binds to `127.0.0.1:8010` by default. With simulation configuration, status reports `output_mode: simulated` and `physical_output_enabled: false`; no physical adapter is used. **Check your configuration before running:** explicitly configured OLA output starts automatically, in lighting blackout with heads at rest and haze pump zero. Release blackout deliberately to light fixtures.
 
-Change DMX address 3 (red on the configured Cameo Thunder Wash 100 RGB 6Ch profile; address 1 is its master dimmer) to 255 in simulated universe 5:
+Change DMX address 3 (red on the configured Cameo Thunder Wash 100 RGB 6Ch profile; address 1 is its master dimmer) to 255 in simulated universe 6:
 
 ```sh
 curl --fail-with-body -X POST http://127.0.0.1:8010/api/commands/set-channel \
   -H 'Content-Type: application/json' \
-  -d '{"universe":5,"channel":3,"value":255}'
+  -d '{"universe":6,"channel":3,"value":255}'
 ```
 
 Inspect the full 512-slot simulated output buffer:
 
 ```sh
-curl --fail-with-body http://127.0.0.1:8010/api/universes/5
+curl --fail-with-body http://127.0.0.1:8010/api/universes/6
 ```
 
 Activate and release simulated blackout:
@@ -79,7 +79,8 @@ desktop packaging is not currently implemented.
 Fixture setup is split into two kinds of JSON files, both checked at startup:
 
 - `config/fixtures/*.json` — **fixture definitions**: one file per fixture model, listing its DMX modes and what each channel does (`intensity`, `red`, `green`, `blue`, `white`; a second channel with `"resolution": "fine"` makes an attribute 16-bit). Every definition needs a `source` note saying where the channel layout comes from. The included Cameo Thunder Wash 100 RGB has only mode `3Ch3` (red, green, blue), as confirmed by you; it has not been checked against the manual.
-- `config/patch.json` — **patched fixtures**: which definition and mode each physical fixture uses, its universe (0–7) and start address. The LED bar is `led-bar-1` on universe 5, address 1.
+- `config/patch.json` — **patched fixtures**: which definition and mode each physical fixture uses, its universe (0–7) and start address. The default LED bar is `led-bar-1` on universe 6, address 1.
+- `config/network.json` — selected Art-Net interface IP and lighting universe. When present, it moves all patched fixtures together at startup without rewriting `patch.json`.
 
 Startup stops with an error naming the file and the problem if a definition is invalid or the patch has an unknown definition/mode, a duplicate id, an unconfigured universe, an address overflow past 512, or overlapping addresses (disabled fixtures still reserve their addresses). Fixtures without an intensity channel get a virtual dimmer: intensity scales the colors. All fixtures start dark. Editing the patch in the UI comes in Milestone 6; for now edit the files and restart the server.
 
@@ -114,7 +115,7 @@ curl --fail-with-body -X POST http://127.0.0.1:8010/api/scenes/red/recall
 
 ## Moving heads (Milestone 4)
 
-The patch (universe 5) is: LED bar in 6Ch mode at address 1-6, moving head 1 (Equinox Fusion Orbit MKII, 37ch mode) at address 7-43, moving head 2 at address 44-80, two Cameo Q-Spot 15 RGBW BK (`dj-spot-1`, `dj-spot-2`, 9CH mode) at address 81-89 and 90-98. **Set these modes and addresses on the fixtures' displays before using real output.** The heads' pan/tilt speed also depends on the HISP/LoSP menu setting (manual p. 10). Positioning needs data that must be measured at the club and entered by hand:
+The default patch (universe 6) is: LED bar in 6Ch mode at address 1-6, moving head 1 (Equinox Fusion Orbit MKII, 37ch mode) at address 7-43, moving head 2 at address 44-80, two Cameo Q-Spot 15 RGBW BK (`dj-spot-1`, `dj-spot-2`, 9CH mode) at address 81-89 and 90-98. **Set these modes and addresses on the fixtures' displays before using real output.** The heads' pan/tilt speed also depends on the HISP/LoSP menu setting (manual p. 10). Positioning needs data that must be measured at the club and entered by hand:
 
 - `config/room.json`: room size, targets (`x`, `y`, `z` in metres), zones, legacy head assignments and independent `strip_assignments` with `include_zones`/`exclude_zones`. Existing legacy aims migrate without widening permissions. Convention: origin at the floor corner at the booth wall on the DJ's left, x right, y into the room, z up.
 - `config/fixture-names.json`: fixture/group display names, saved immediately after renaming in the UI and restored at startup. When using `--patch`, this file lives alongside the selected patch file. Stable IDs and scene/MIDI references do not change.
@@ -185,15 +186,15 @@ A supervised raw Art-Net sweep has reached the LED bar on universe 5. Automated 
 Start OLA when you want to use it: `/opt/homebrew/opt/ola/bin/olad --no-http-quit` (stop it with Ctrl+C).
 
 Real output is disabled in the default configuration:
-1. `config/app.json` must set `"output_mode": "ola"`, `"physical_output_enabled": true` and an `"ola": {"allowed_universes": [5]}` section. Only those universes can ever be sent.
+1. `config/app.json` must set `"output_mode": "ola"`, `"physical_output_enabled": true` and an `"ola": {"allowed_universes": [6]}` section. If `network.json` exists, its selected universe replaces that allowed list on startup. Only allowed universes can ever be sent.
 2. With that explicit configuration, backend startup enables output automatically in blackout. Heads move to their saved rest positions; native speed defaults to fastest. Pump/fan start at zero. Browser reload and controller reconnect do not reset the show.
-3. An OLA failure disables delivery until the operator uses **Retry output**. Inspect the error before retrying. Lighting blackout preserves head motion and haze values; it is not an output disconnect or hazer shutdown.
+3. While enabled, the app refreshes the current output through OLA approximately once per second, even when the controls are unchanged. Only configured allowed universes are sent. An OLA failure disables delivery until the operator uses **Retry output**. Inspect the error before retrying. Lighting blackout preserves head motion and haze values; it is not an output disconnect or hazer shutdown.
 
-Note: OLA replaces a whole universe per update, including unused channels. Do not share an allowed universe with Resolume. LichtWerk's current patch uses universe 5: lights at 1-98 and the Look Unique 2.1 hazer at 99-100.
+Note: OLA replaces a whole universe per update, including unused channels. Do not share an allowed universe with Resolume. The default patch uses universe 6: lights at 1-98 and the Look Unique 2.1 hazer at 99-100.
 
 Supervised test preflight (you do these; I cannot):
 1. Done: Homebrew and OLA installed.
-2. Done: Art-Net bound to 2.0.0.1 and OLA universe 5 patched (see above); you can check it in the olad web UI at http://127.0.0.1:9090.
+2. Verify Art-Net is bound to the selected interface and the selected universe is patched in OLA; check the Network tab or the olad web UI at http://127.0.0.1:9090.
 3. Confirm modes and addresses in `project.md`, including the hazer's pump/fan at 99/100. Keep Resolume on its existing other universes.
 4. Start `olad`, then LichtWerk with the intended configuration. Verify blackout is active, heads are at rest and haze pump is zero before releasing lighting blackout.
 5. BLACKOUT extinguishes lights, not haze. Set haze pump to zero separately when required.
@@ -374,8 +375,9 @@ and physical section order with the club checklist before relying on hardware.
   same way.
 - **Soft takeover:** after a scene/look/sequence step changes a strip's intensity, the
   hardware fader shows **PICKUP** and an amber marker at the real level. It only takes
-  effect once moved across that level. On-screen faders take over at once; the master
-  fader is never detached.
+  effect once moved across that level. On connecting or reconnecting the APC40, the
+  track, haze pump and master faders also enter pickup; the screen shows their reported
+  positions and the current software level. On-screen faders take over at once.
 - LEFT selects Looks, RIGHT selects Sequences. Both pages have independent 40-pad
   assignments. Repeated static scene presses recall; running sequence presses pause/resume.
   PLAY pauses/resumes, SHIFT + PLAY restarts, RECORD stops sequence playback.
@@ -485,6 +487,7 @@ Build: `./packaging/build_app.sh` creates `dist-app/LichtWerk.app` and `dist-app
 Install: unzip, drag `LichtWerk.app` into Applications (or the Dock). First launch on another Mac: right-click the app, choose Open, then Open again (the app is unsigned).
 
 - Settings, scenes, sequences, room and pad layout live in `~/Library/Application Support/LichtWerk/config/`; logs in `.../logs/`. On first start the app copies its built-in defaults there; existing files are never overwritten, so app updates keep your settings. Delete that folder to reset.
-- DMX needs OLA (`brew install ola`). The app starts `olad` itself with its own config in `.../LichtWerk/ola/` (Art-Net on interface IP `2.0.0.1`, output port 0 to universe 5; edit `ola-artnet.conf` there if the Mac's interface address differs). If `olad` already runs, the app uses it. Without OLA the app shows a hint and runs in simulation.
-- Physical output is disabled by default, independently of MIDI detection. `OUTPUT DISABLED` is expected while `"physical_output_enabled": false` in `~/Library/Application Support/LichtWerk/config/app.json`. For deliberate hardware operation, set it to `true` with `"output_mode": "ola"` and allowed universe `[5]`, then restart the app. This enables DMX on universe 5 (the current patch uses channels 1–100); startup remains in blackout. Release blackout only when ready. There is no separate ARM step; RETRY OUTPUT is for output failures.
+- DMX needs OLA (`brew install ola`). The app starts `olad` itself with its own config in `.../LichtWerk/ola/`. The Network tab selects the Mac's Art-Net interface IP and lighting universe; save and restart to apply. It moves all fixtures together, preserving their addresses and saved scenes. Set the Mac's actual IP in macOS, and configure the Botex output separately. The app preserves other OLA port mappings; changing the interface affects all OLA Art-Net universes.
+- If `olad` is already running, the app does not change or restart it. For saved Network settings, output stays disabled unless the running OLA uses the selected interface and has a matching Art-Net/OLA universe mapping; fix OLA, then use **RETRY OUTPUT**. Discovered receiver IPs do not prove fixture reception. Existing installations retain their settings; the universe 6 defaults are only copied on first installation.
+- Physical output is disabled by default, independently of MIDI detection. `OUTPUT DISABLED` is expected while `"physical_output_enabled": false` in `~/Library/Application Support/LichtWerk/config/app.json`. For deliberate hardware operation, set it to `true` with `"output_mode": "ola"`, verify the Network tab and selected universe, then restart the app. The default patch uses channels 1–100; startup remains in blackout. Release blackout only when ready. There is no separate ARM step; RETRY OUTPUT is for output failures.
 - If MIDI reports `No module named 'mido.backends.rtmidi'`, rebuild the app with the current build script: the dynamically loaded Mido backend must be explicitly bundled. Changing the Xone:K2 device setting is not needed for APC40 detection.

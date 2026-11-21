@@ -112,6 +112,28 @@ def test_output_os_error_closes_gate_until_explicit_retry() -> None:
     assert gate.last_error == "connection reset"
 
 
+def test_network_preflight_failure_blocks_output_until_successful_retry() -> None:
+    real = RecordingOutput()
+    verified = False
+
+    def check() -> None:
+        if not verified:
+            raise OutputError("OLA mapping mismatch")
+
+    gate = GatedDmxOutput(real, [6], check_before_arm=check)
+    gate.arm()
+    gate.send_universe(6, [42] * 512)
+    assert not gate.armed
+    assert gate.last_error == "OLA mapping mismatch"
+    assert real.sent == []
+    verified = True
+    gate.arm()
+    gate.send_universe(6, [42] * 512)
+    assert gate.armed
+    assert gate.last_error is None
+    assert real.sent[-1][1][0] == 42
+
+
 def test_retry_failure_stays_disabled_and_simulation_cannot_enable_output() -> None:
     real = RecordingOutput()
     real.fail = True
@@ -131,6 +153,80 @@ def test_shutdown_zeroes_armed_output() -> None:
         client.post("/api/commands/set-channel", json={"universe": 6, "channel": 2, "value": 50})
         client.post("/api/output/arm", json={"armed": True, "confirm_universes": [6]})
     assert max(real.sent[-1][1]) == 0
+
+
+def test_idle_real_output_is_refreshed_and_failure_requires_retry() -> None:
+    class RefreshOutput(RecordingOutput):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sent_event = threading.Event()
+            self.failed_event = threading.Event()
+
+        def send_universe(self, universe, slots) -> None:
+            if self.fail:
+                self.failed_event.set()
+            super().send_universe(universe, slots)
+            self.sent_event.set()
+
+    real = RefreshOutput()
+    with TestClient(create_app(ola_config(), real_output=real)) as client:
+        client.post("/api/output/blackout", json={"active": False})
+        client.post("/api/commands/set-channel", json={"universe": 6, "channel": 1, "value": 42})
+        real.sent_event.clear()
+        assert real.sent_event.wait(2.5)
+        assert real.sent[-1][0] == 6
+        assert real.sent[-1][1][0] == 42
+
+        real.fail = True
+        assert real.failed_event.wait(2.5)
+        status = client.get("/api/status").json()
+        assert status["physical_output_enabled"] is False
+        assert "olad down" in status["output_error"]
+        real.fail = False
+        count = len(real.sent)
+        real.sent_event.clear()
+        assert not real.sent_event.wait(1.3)
+        assert len(real.sent) == count
+        assert client.post("/api/output/retry").json()["physical_output_enabled"] is True
+
+
+def test_disarm_waits_for_inflight_frame_before_sending_zero() -> None:
+    class BlockingOutput(RecordingOutput):
+        def __init__(self) -> None:
+            super().__init__()
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        def send_universe(self, universe, slots) -> None:
+            if slots[0] == 42:
+                self.started.set()
+                assert self.release.wait(3)
+            super().send_universe(universe, slots)
+
+    real = BlockingOutput()
+    gate = GatedDmxOutput(real, [6])
+    gate.arm()
+    disarmed = threading.Event()
+
+    def disarm() -> None:
+        gate.disarm()
+        disarmed.set()
+
+    sending = threading.Thread(target=gate.send_universe, args=(6, [42] + [0] * 511))
+    disarming = threading.Thread(target=disarm)
+    sending.start()
+    try:
+        assert real.started.wait(2)
+        disarming.start()
+        assert not disarmed.wait(0.1)
+    finally:
+        real.release.set()
+        sending.join(timeout=3)
+        if disarming.ident is not None:
+            disarming.join(timeout=3)
+    assert not sending.is_alive() and not disarming.is_alive()
+    assert [frame[0] for _, frame in real.sent] == [42, 0]
+    assert not gate.armed
 
 
 def test_gate_requires_universes() -> None:

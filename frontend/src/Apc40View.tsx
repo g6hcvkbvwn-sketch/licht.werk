@@ -547,9 +547,10 @@ export default function Apc40View({ scenes }: Props) {
           <div className={["apc-master-fader", live].join(" ")}>
             <Fader
               {...noSelect}
-              value={state.master}
+              value={state.master_pickup ? state.master_fader ?? state.master : state.master}
+              ghost={state.master_pickup ? state.master : null}
               label="Intensity"
-              sublabel=""
+              sublabel={state.master_pickup ? "PICKUP" : ""}
               onValue={(v) => sender.absolute(1, APC40.masterFader, v)}
             />
           </div>

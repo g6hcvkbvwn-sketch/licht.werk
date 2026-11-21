@@ -30,6 +30,21 @@ def test_seed_config_copies_missing_files_but_keeps_user_edits(tmp_path):
     assert not (target / "scenes.json.bak").exists()
 
 
+def test_network_defaults_do_not_override_existing_installations(tmp_path):
+    template = tmp_path / "template"
+    template.mkdir()
+    (template / "app.json").write_text("app")
+    (template / "network.json").write_text("network")
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    (existing / "app.json").write_text("existing")
+    seed_config(template, existing)
+    assert not (existing / "network.json").exists()
+    fresh = tmp_path / "fresh"
+    seed_config(template, fresh)
+    assert (fresh / "network.json").read_text() == "network"
+
+
 def test_seed_ola_config_does_not_overwrite(tmp_path):
     template, target = tmp_path / "t", tmp_path / "ola"
     template.mkdir()

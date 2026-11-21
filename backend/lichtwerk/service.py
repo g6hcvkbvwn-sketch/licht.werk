@@ -1,6 +1,8 @@
 """Application-level DMX commands and simulated output state."""
 
+from collections.abc import Callable
 from threading import RLock
+from time import monotonic
 
 from .dmx import UniverseBuffer, validate_channel, validate_universe, validate_value
 from .output import DmxOutput
@@ -10,12 +12,15 @@ class LightingService:
     """Owns desired DMX state and publishes its effective simulated output."""
 
     def __init__(
-        self, output: DmxOutput, universes: tuple[int, ...], *, blackout_active: bool = False
+        self, output: DmxOutput, universes: tuple[int, ...], *, blackout_active: bool = False,
+        clock: Callable[[], float] = monotonic,
     ) -> None:
         if not universes:
             raise ValueError("Configure at least one simulated DMX universe.")
         self._output = output
         self._lock = RLock()
+        self._clock = clock
+        self._last_refresh = clock()
         self._buffers = {universe: UniverseBuffer(universe) for universe in universes}
         self._blackout_active = blackout_active
         self._blackout_keep: dict[int, frozenset[int]] = {}
@@ -54,6 +59,15 @@ class LightingService:
         with self._lock:
             for universe in sorted(self._buffers):
                 self._publish(universe)
+
+    def refresh_if_due(self) -> None:
+        """Periodically resend the current effective state, even when it is unchanged."""
+        with self._lock:
+            now = self._clock()
+            if now - self._last_refresh < 1.0:
+                return
+            self._last_refresh = now
+            self.republish_all()
 
     def set_blackout(self, active: bool) -> None:
         if type(active) is not bool:

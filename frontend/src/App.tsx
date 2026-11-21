@@ -27,14 +27,16 @@ import PositioningPanel from "./PositioningPanel";
 import ShowPanel, { ShowStatusStrip } from "./ShowPanel";
 import RoomMap from "./RoomMap";
 import SetupPanel from "./SetupPanel";
+import NetworkPanel from "./NetworkPanel";
 
-type Page = "controller" | "show" | "live" | "positions" | "midi" | "setup" | "diagnostics";
+type Page = "controller" | "show" | "live" | "positions" | "midi" | "network" | "setup" | "diagnostics";
 const PAGES: [Page, string][] = [
   ["controller", "Controller"],
   ["show", "Show"],
   ["live", "Fixtures"],
   ["positions", "Positions"],
   ["midi", "MIDI"],
+  ["network", "Network"],
   ["setup", "Dimensions"],
   ["diagnostics", "Diagnostics"],
 ];
@@ -220,6 +222,7 @@ export default function App() {
         <ShowPanel onScenesChanged={() => void getScenes().then(setScenes).catch(() => {})} />
       </>}
       {page === "setup" && <SetupPanel />}
+      {page === "network" && <NetworkPanel />}
       {page === "midi" && <MidiPanel />}
 
       {(page === "live" || page === "positions") && fixtures === null && (

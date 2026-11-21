@@ -260,6 +260,7 @@ class Apc40Control:
         self._error: Optional[str] = None
         self._settings = {s.track: StripSettings() for s in strips}
         self._master_fader: Optional[float] = None
+        self._master_pickup = False
         self._held: set[int] = set()  # tracks whose FLASH button is held
         self._strobe_hz = STROBE_DEFAULT_HZ
         self._quiet_until = float("-inf")
@@ -355,6 +356,14 @@ class Apc40Control:
 
     def master(self) -> float:
         return self._controller.master()
+
+    def master_fader(self) -> Optional[float]:
+        with self._lock:
+            return self._master_fader
+
+    def master_pickup(self) -> bool:
+        with self._lock:
+            return self._master_pickup
 
     @property
     def positions(self) -> PositionService:
@@ -721,10 +730,16 @@ class Apc40Control:
     # --- input ------------------------------------------------------------------------------
 
     def connected(self) -> None:
-        """Called on every (re)connect: ignore the fader report that follows the introduction."""
+        """Remember fader reports without changing output until each fader catches up."""
         with self._lock:
             self._quiet_until = self._clock() + CONNECT_QUIET_SECONDS
             self._shift = False
+            self._master_fader = None
+            self._master_pickup = True
+            for settings in self._settings.values():
+                settings.intensity = None
+            with self._pickup_lock:
+                self._pickup.update(self._strips)
         # A pad release may have been lost with the connection: end while-held accents.
         self.accents.release_held()
 
@@ -753,14 +768,23 @@ class Apc40Control:
     def _cc(self, event: MidiEvent, quiet: bool, virtual: bool = False) -> None:
         number, value = event.number, event.value
         if number == hw.CC_TRACK_FADER and 1 <= event.channel <= hw.TRACKS:
-            caught = quiet or self._fader_caught(event.channel, value / 127.0, virtual)
+            caught = not quiet and (virtual or self.is_active(event.channel)) and self._fader_caught(
+                event.channel, value / 127.0, virtual
+            )
             self._settings[event.channel].intensity = value / 127.0
-            if caught and not quiet and self.is_active(event.channel):
+            if caught and self.is_active(event.channel):
                 self._apply_fader(event.channel)
         elif number == hw.CC_MASTER_FADER:
-            self._master_fader = value / 127.0
-            if not quiet:
-                self._controller.set_master(self._master_fader)
+            new_value = value / 127.0
+            previous = self._master_fader
+            level = self._controller.master()
+            caught = not self._master_pickup or virtual or abs(new_value - level) <= PICKUP_TOLERANCE or (
+                previous is not None and (previous - level) * (new_value - level) < 0
+            )
+            self._master_fader = new_value
+            if not quiet and caught:
+                self._master_pickup = False
+                self._controller.set_master(new_value)
         elif hw.CC_TRACK_KNOB_FIRST <= number < hw.CC_TRACK_KNOB_FIRST + hw.TRACKS:
             track = number - hw.CC_TRACK_KNOB_FIRST + 1
             if not quiet and track in self._settings:

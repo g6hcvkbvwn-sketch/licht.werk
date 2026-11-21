@@ -117,6 +117,8 @@ class Apc40View(BaseModel):
     other_connected: bool  # the Xone:K2 is connected (for choosing the screen)
     strips: list[StripView]
     master: float
+    master_fader: Optional[float] = None
+    master_pickup: bool = False
     blackout: bool
     preview: bool
     strobe_hz: float
@@ -377,6 +379,8 @@ def build_router(
             other_connected=state.get("other_connected", False),
             strips=strips,
             master=control.master(),
+            master_fader=control.master_fader(),
+            master_pickup=control.master_pickup(),
             blackout=service.blackout_active(),
             preview=control.preview_active(),
             strobe_hz=control.strobe_hz(),

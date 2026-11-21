@@ -162,7 +162,7 @@ make the light jump.
   it controls the level again (last input wins).
 - The on-screen fader shows a ghost marker at the real level and "PICKUP" until it is
   caught.
-- The master fader is excluded: nothing automates it.
+- The master is excluded from scene-triggered pickup, but joins track and haze pump faders in pickup after controller connection or reconnection (approved 21 November 2026).
 - This belongs with milestone 1, because looks are what create the jumps.
 
 ## 6. Milestones (each is testable on its own)

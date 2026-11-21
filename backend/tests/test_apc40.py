@@ -4,11 +4,13 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from fastapi import FastAPI
 from pydantic import ValidationError
 
 from lichtwerk import apc40 as hw
 from lichtwerk.api import create_app
 from lichtwerk.apc40_control import Apc40Control, strobe_level
+from lichtwerk.apc40_api import build_router
 from lichtwerk.apc40_feedback import Apc40Feedback
 from lichtwerk.apc40_pads import Apc40File, PadAssignment, PadStore
 from lichtwerk.effect_engine import EffectEngine
@@ -97,7 +99,7 @@ def test_introduction_message_and_mido_framing() -> None:
 
     from lichtwerk.midi_adapter import MidoOutput
 
-    assert hw.introduction() == [0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 0x00, 0x01, 0x00]
+    assert hw.introduction() == [0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 0x01, 0x02, 0x00]
     with pytest.raises(ValueError):
         hw.introduction(0x10)
 
@@ -111,7 +113,7 @@ def test_introduction_message_and_mido_framing() -> None:
     out = MidoOutput(port, mido)
     out.send_sysex(hw.introduction())
     out.send_cc(1, 0x10, 64)
-    assert port.sent[0].bytes() == [0xF0, 0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 0, 1, 0, 0xF7]
+    assert port.sent[0].bytes() == [0xF0, 0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 1, 2, 0, 0xF7]
     assert port.sent[1].bytes() == [0xB0, 0x10, 64]
 
 
@@ -196,12 +198,79 @@ def test_fader_report_after_connect_is_remembered_but_not_applied(rig) -> None:
     assert rig.controller.master() == 1.0
     rig.apc.handle(MidiEvent("cc", 1, hw.CC_TRACK_FADER, 127), virtual=True)  # screen still works
     assert rig.state("led-bar-1")["intensity"] == 1.0
-    rig.fader(6, 127)  # remembered during the quiet time ...
+    rig.fader(6, 127)
     rig.clock.now += 1.5
-    rig.press(hw.NOTE_ACTIVATOR, channel=6)  # ... and applied when the strip becomes active
-    assert rig.state("dj-spot-1")["intensity"] == 1.0
+    rig.press(hw.NOTE_ACTIVATOR, channel=6)
+    assert rig.state("dj-spot-1")["intensity"] == 0.0
+    assert rig.apc.pickup(6)
+    rig.cc(hw.CC_MASTER_FADER, 0)
+    assert rig.controller.master() == 1.0
+    rig.cc(hw.CC_MASTER_FADER, 127)
+    assert not rig.apc.master_pickup()
     rig.cc(hw.CC_MASTER_FADER, 0)
     assert rig.controller.master() == 0.0
+
+
+def test_reconnect_pickup_tracks_reported_position_and_preserves_live_levels(rig) -> None:
+    rig.fader(1, 64)
+    rig.apc.connected()
+    rig.fader(1, 127)
+    assert rig.apc.fader(1) == 1.0
+    assert rig.apc.pickup(1)
+    assert rig.state("led-bar-1")["intensity"] == pytest.approx(64 / 127)
+    rig.clock.now += 1.5
+    rig.fader(1, 100)
+    assert rig.apc.pickup(1)
+    assert rig.state("led-bar-1")["intensity"] == pytest.approx(64 / 127)
+    rig.fader(1, 60)
+    assert not rig.apc.pickup(1)
+    assert rig.state("led-bar-1")["intensity"] == pytest.approx(60 / 127)
+
+
+def test_virtual_master_can_take_over_during_pickup(rig) -> None:
+    rig.apc.connected()
+    rig.cc(hw.CC_MASTER_FADER, 0)
+    assert rig.apc.master_pickup()
+    assert rig.apc.master_fader() == 0
+    assert rig.controller.master() == 1
+    rig.apc.handle(MidiEvent("cc", 1, hw.CC_MASTER_FADER, 50), virtual=True)
+    assert not rig.apc.master_pickup()
+    assert rig.controller.master() == pytest.approx(50 / 127)
+
+
+def test_haze_pump_requires_pickup_after_connect() -> None:
+    library = load_fixture_library(DEFAULT_FIXTURES_DIR)
+    hazer = PatchedFixture(
+        id="hazer-1", name="Hazer", definition="look-unique-2-1", mode="2ch",
+        universe=5, start_address=99,
+    )
+    rig = Rig(patch=build_patch([*(f.patch for f in club_patch().fixtures), hazer], library, [5]))
+    rig.apc.connected()
+    rig.fader(8, 127)
+    rig.clock.now += 1.5
+    rig.fader(8, 100)
+    assert rig.state("hazer-1")["pump"] == 0
+    assert rig.apc.pickup(8)
+    rig.fader(8, 0)
+    assert not rig.apc.pickup(8)
+    rig.fader(8, 50)
+    assert rig.state("hazer-1")["pump"] == pytest.approx(50 / 127)
+
+
+def test_pickup_positions_are_exposed_to_the_controller_view(rig) -> None:
+    rig.apc.connected()
+    rig.fader(1, 100)
+    rig.cc(hw.CC_MASTER_FADER, 20)
+    app = FastAPI()
+    app.include_router(build_router(rig.apc, rig.service, lambda: {"connected": True}))
+    with TestClient(app) as client:
+        view = client.get("/api/apc40").json()
+    assert view["strips"][0]["intensity"] == pytest.approx(100 / 127)
+    assert view["strips"][0]["level"] == 0
+    assert view["strips"][0]["pickup"]
+    assert view["master_fader"] == pytest.approx(20 / 127)
+    assert view["master"] == 1
+    assert view["master_pickup"]
 
 
 def test_track_knob_sets_saturation_of_active_strip(rig) -> None:

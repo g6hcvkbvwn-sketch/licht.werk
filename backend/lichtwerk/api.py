@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Path
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import __version__
 from .config import (
     DEFAULT_APC40_PATH,
     DEFAULT_MAP_PATH,
@@ -43,7 +44,8 @@ from .xone_k2 import is_relative_cc
 from .controller_api import build_router as build_controller_router
 from .midi_feedback import LedFeedback
 from .midi_mapping import MidiMappingStore
-from .output import DmxOutput, GatedDmxOutput, OlaHttpDmxOutput, SimulatedDmxOutput
+from .network_settings import NetworkSettings, NetworkStore
+from .output import DmxOutput, GatedDmxOutput, OlaHttpDmxOutput, OutputError, SimulatedDmxOutput
 from .patch import Patch, load_patch
 from .position_service import PositionService
 from .map_api import build_router as build_map_router
@@ -175,6 +177,7 @@ def create_app(
     name_path: Optional[FilePath] = None,
     sequence_store: Optional[SequenceStore] = None,
     fx_path: Optional[FilePath] = None,
+    network_store: Optional[NetworkStore] = None,
 ) -> FastAPI:
     """Build the app. Configured real output starts only after blackout/rest initialization.
 
@@ -222,7 +225,14 @@ def create_app(
     output: DmxOutput
     if settings.output_mode == "ola" and settings.ola is not None:
         transport = real_output or OlaHttpDmxOutput(settings.ola.host, settings.ola.port)
-        gate = GatedDmxOutput(transport, settings.ola.allowed_universes)
+        active_network = network_store.active if network_store is not None else None
+        gate = GatedDmxOutput(
+            transport, settings.ola.allowed_universes,
+            check_before_arm=(
+                (lambda: ola_runtime.verify_ola_network(active_network))
+                if active_network is not None and real_output is None else None
+            ),
+        )
         output = gate
     else:
         output = SimulatedDmxOutput()
@@ -247,7 +257,15 @@ def create_app(
         output_error=lambda: gate.last_error if gate is not None else None,
     )
     preview = PreviewService(controller, scenes, effects, positions=positions)
-    runner = TransitionRunner(controller.tick, settings.fade_rate_hz)
+
+    def show_tick() -> None:
+        try:
+            controller.tick()
+        finally:
+            if gate is not None and gate.armed:
+                service.refresh_if_due()
+
+    runner = TransitionRunner(show_tick, settings.fade_rate_hz)
     recent_errors = RecentErrors()
     midi_control = MidiControl(
         midi_store, controller, scenes, service,
@@ -364,7 +382,7 @@ def create_app(
 
     app = FastAPI(
         title="LichtWerk",
-        version="0.1.0",
+        version=__version__,
         description="Local lighting control. Simulation by default; configured hardware starts in blackout.",
         lifespan=lifespan,
     )
@@ -387,6 +405,42 @@ def create_app(
     app.include_router(
         build_midi_router(midi_store, midi_control, midi_status if midi_input else None)
     )
+
+    @app.get("/api/network")
+    def network_status() -> dict:
+        if network_store is None:
+            raise HTTPException(409, detail="Network settings are unavailable for this application instance.")
+        saved = network_store.saved()
+        receivers: Optional[list[str]] = None
+        discovery_error: Optional[str] = None
+        if (
+            network_store.active is not None and settings.output_mode == "ola"
+            and settings.physical_output_enabled and real_output is None and ola_runtime.olad_running()
+        ):
+            try:
+                receivers = ola_runtime.discovered_receivers(network_store.active)
+            except OutputError as error:
+                discovery_error = str(error)
+        return {
+            "active": network_store.active,
+            "saved": saved,
+            "suggested_interface_ip": network_store.interface_hint,
+            "restart_required": saved != network_store.active,
+            "output_universes": list(gate.allowed_universes) if gate else [],
+            "fixture_universes": sorted({fixture.patch.universe for fixture in patch.fixtures}),
+            "discovered_receivers": receivers,
+            "discovery_error": discovery_error,
+        }
+
+    @app.put("/api/network")
+    def save_network(command: NetworkSettings) -> dict:
+        if network_store is None:
+            raise HTTPException(409, detail="Network settings are unavailable for this application instance.")
+        try:
+            network_store.save(command)
+        except ValueError as error:
+            raise HTTPException(422, detail=str(error)) from error
+        return network_status()
 
     @app.exception_handler(Exception)
     async def unexpected_error_handler(_, error: Exception):

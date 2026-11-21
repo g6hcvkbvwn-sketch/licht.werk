@@ -25,6 +25,7 @@ from .config import (
 from .fixtures import load_fixture_library
 from .patch import load_patch
 from .midi_mapping import MidiMappingStore
+from .network_settings import NetworkStore, apply_network, load_network
 from .room import RigStore
 from .room_map import MapStore
 from .scenes import SceneStore
@@ -122,11 +123,22 @@ def main() -> None:
     uvicorn.run(app, host=args.host, port=args.port, log_config=None)
 
 
-def build_app(args: argparse.Namespace):
+def build_app(args: argparse.Namespace, *, ola_dir: Path | None = None):
     """Load every store from the paths in `args` and build the FastAPI app."""
     settings = load_config(args.config)
     library = load_fixture_library(args.fixtures)
     patch = load_patch(args.patch, library, settings.universes)
+    network_path = args.config.with_name("network.json")
+    network = load_network(network_path)
+    if ola_dir is not None:
+        from .ola_runtime import configured_interface
+
+        interface_hint = configured_interface(ola_dir)
+    else:
+        interface_hint = None
+    network_store = NetworkStore(network_path, settings, patch, library, network, interface_hint)
+    if network is not None:
+        settings, patch = apply_network(network, settings, patch, library)
     scenes = SceneStore.load(args.scenes, patch)
     sequences = SequenceStore.load(args.scenes.with_name("sequences.json"), scenes)
     rig = RigStore.load(args.room, args.heads, patch)
@@ -145,5 +157,6 @@ def build_app(args: argparse.Namespace):
         map_store=map_store,
         name_path=args.patch.with_name("fixture-names.json"),
         fx_path=args.patch.with_name("fx-presets.json"),
+        network_store=network_store,
     )
     return app

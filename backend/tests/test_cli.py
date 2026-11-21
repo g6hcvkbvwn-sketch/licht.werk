@@ -58,3 +58,28 @@ def test_cli_persists_fixture_and_group_names_across_restarts(tmp_path, monkeypa
     cli.main()
     assert len(launches) == 2
     assert json.loads(patch_path.read_text()) == patch_data
+
+
+def test_network_settings_apply_after_restart_without_changing_original_patch(tmp_path):
+    config = tmp_path / "app.json"
+    config.write_text('{"universes": [5, 6]}', encoding="utf-8")
+    patch = tmp_path / "patch.json"
+    original = {
+        "fixtures": [{
+            "id": "led-bar-1", "name": "Bar", "definition": "cameo-thunder-wash-100-rgb",
+            "mode": "3Ch3", "universe": 5, "start_address": 1, "groups": [],
+        }],
+    }
+    patch.write_text(json.dumps(original), encoding="utf-8")
+    args = cli.parse_args(["serve", "--config", str(config), "--patch", str(patch)])
+    for name in ("scenes", "room", "heads", "midi", "apc40", "map"):
+        setattr(args, name, tmp_path / f"{name}.json")
+    with TestClient(cli.build_app(args)) as client:
+        assert client.get("/api/fixtures").json()[0]["universe"] == 5
+        assert client.put("/api/network", json={"interface_ip": "2.0.0.1", "universe": 6}).status_code == 200
+        assert client.get("/api/fixtures").json()[0]["universe"] == 5
+    with TestClient(cli.build_app(args)) as client:
+        assert client.get("/api/fixtures").json()[0]["universe"] == 6
+        assert not client.get("/api/network").json()["restart_required"]
+        assert client.get("/api/status").json()["physical_output_enabled"] is False
+    assert json.loads(patch.read_text()) == original

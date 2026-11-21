@@ -200,6 +200,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const getStatus = () => request<Status>("/api/status");
 
+export interface NetworkSettings {
+  interface_ip: string;
+  universe: number;
+}
+
+export interface NetworkStatus {
+  active: NetworkSettings | null;
+  saved: NetworkSettings | null;
+  suggested_interface_ip: string | null;
+  restart_required: boolean;
+  output_universes: number[];
+  fixture_universes: number[];
+  discovered_receivers: string[] | null;
+  discovery_error: string | null;
+}
+
+export const getNetwork = () => request<NetworkStatus>("/api/network");
+export const saveNetwork = (settings: NetworkSettings) =>
+  request<NetworkStatus>("/api/network", { method: "PUT", body: JSON.stringify(settings) });
+export const getOlaSetup = () => request<{ installed: boolean; running: boolean }>("/api/ola/setup");
+
 export const setBlackout = (active: boolean) =>
   request("/api/output/blackout", { method: "POST", body: JSON.stringify({ active }) });
 
@@ -674,6 +695,8 @@ export interface Apc40State {
   other_connected: boolean;
   strips: Apc40Strip[];
   master: number;
+  master_fader: number | null;
+  master_pickup: boolean;
   blackout: boolean;
   preview: boolean;
   strobe_hz: number;
