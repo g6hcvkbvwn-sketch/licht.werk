@@ -260,6 +260,11 @@ export interface MapFixture {
   preview_strobe_hz: number | null; // same for the state being edited
   live_beam?: [number, number] | null;
   preview_beam?: [number, number] | null;
+  origin: Point | null;
+  aim: Point | null;
+  live_hit: Point | null;
+  preview_hit: Point | null;
+  kind: "head" | "haze" | "wash" | "spot" | "light";
   shape?: "circle" | "rectangle" | "spot";
   guard_reason?: string | null;
   setup_override?: boolean;
@@ -274,9 +279,12 @@ export interface MapFixture {
 export interface RoomMapState {
   width: number;
   depth: number;
+  height: number | null;
   measured: boolean;
   preview_active: boolean;
   fixtures: MapFixture[];
+  targets: Target[];
+  zones: Zone[];
 }
 
 export const getRoomMap = () => request<RoomMapState>("/api/map");
@@ -288,6 +296,12 @@ export const placeOnMap = (fixtureId: string, x: number, y: number) =>
   request<RoomMapState>(`/api/map/fixtures/${encodeURIComponent(fixtureId)}`, {
     method: "PUT",
     body: JSON.stringify({ x, y }),
+  });
+
+export const saveMapGeometry = (fixtureId: string, position: Point, aim: Point | null) =>
+  request<RoomMapState>(`/api/map/fixtures/${encodeURIComponent(fixtureId)}/geometry`, {
+    method: "PUT",
+    body: JSON.stringify({ ...position, aim }),
   });
 
 export const removeFromMap = (fixtureId: string) =>
@@ -330,6 +344,7 @@ export interface Target {
   x: number | null;
   y: number | null;
   z: number | null;
+  object?: { shape: "cube" | "sphere"; size: number } | null;
 }
 
 export type Surface = "floor" | "ceiling" | "booth_wall" | "far_wall" | "left_wall" | "right_wall";
@@ -353,6 +368,7 @@ export interface Zone {
   corner: Record<string, number>;
   length: number;
   width: number;
+  thickness?: number;
 }
 
 export interface HeadAssignment {

@@ -46,6 +46,7 @@ class Zone(BaseModel):
     corner: dict[str, float]
     length: float = Field(gt=0, allow_inf_nan=False)
     width: float = Field(gt=0, allow_inf_nan=False)
+    thickness: float = Field(default=0.0, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def _corner_axes(self) -> "Zone":
@@ -80,6 +81,10 @@ class Zone(BaseModel):
                     f"zone '{self.id}' reaches {axis} = {end:g} m, beyond the room "
                     f"({limit:g} m along {axis})"
                 )
+        normal_axis, _, _, _ = SURFACES[self.surface]
+        limit = size[AXES.index(normal_axis)]
+        if limit is not None and self.thickness > limit + TOLERANCE:
+            return f"zone '{self.id}' thickness exceeds the room dimension ({limit:g} m along {normal_axis})"
         return None
 
     def contains(self, point: Point, size: RoomSize) -> bool:

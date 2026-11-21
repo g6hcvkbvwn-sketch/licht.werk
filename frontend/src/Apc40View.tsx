@@ -15,7 +15,7 @@ import {
   type Sequence,
 } from "./api";
 import { Fader, Knob } from "./K2Controls";
-import RoomMap from "./RoomMap";
+import RoomMonitor3D from "./RoomMonitor3D";
 import PositionDialog from "./PositionDialog";
 import SceneDialog from "./SceneDialog";
 import SequenceDialog from "./SequenceDialog";
@@ -558,7 +558,7 @@ export default function Apc40View({ scenes }: Props) {
       </div>
 
       <aside className="apc-side">
-        <RoomMap compact />
+        <RoomMonitor3D compact />
         <div className="apc-show-transport">
           <HwButton label="▶ ❚❚" lit="off" title="PLAY: sequence pause/resume; SHIFT + PLAY: restart"
             onPress={(v) => sender.note(1, APC40.play, v)} />

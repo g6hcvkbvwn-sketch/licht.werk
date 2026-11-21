@@ -12,7 +12,7 @@ import {
   type SurfaceControl,
 } from "./api";
 import { Fader, Knob, Pad } from "./K2Controls";
-import RoomMap from "./RoomMap";
+import RoomMonitor3D from "./RoomMonitor3D";
 
 // Actions that still act on the real output while preview mode is on.
 const LIVE_ACTIONS = new Set<string>(["master", "blackout", "flash", "strobe_hold"]);
@@ -275,7 +275,7 @@ export default function ControllerView({ scenes, onScenesChanged }: Props) {
         ) : (
           <>
             <CapturePanel scenes={scenes} activeScene={state.active_scene} onSaved={onScenesChanged} onError={setError} />
-            <RoomMap compact />
+            <RoomMonitor3D compact />
           </>
         )}
         <p className="muted hint">

@@ -17,3 +17,7 @@ logs/
 config/*.bak
 config/.*.tmp
 dist-app/
+
+# project files
+project.md
+rfc.md

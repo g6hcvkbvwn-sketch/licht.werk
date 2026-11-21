@@ -260,6 +260,33 @@ def test_map_api_places_fixtures_inside_the_room(client, tmp_path) -> None:
     assert next(f for f in view["fixtures"] if f["id"] == "dj-spot-1")["x"] is None
 
 
+def test_map_geometry_requires_measured_room(client) -> None:
+    response = client.put("/api/map/fixtures/dj-spot-1/geometry", json={
+        "x": 1.0, "y": 2.0, "z": 1.0, "aim": {"x": 2.0, "y": 3.0, "z": 0.0},
+    })
+    assert response.status_code == 422
+    assert "Measure the room" in response.json()["detail"]
+
+
+def test_fixed_geometry_persists_and_preserves_legacy_placement(client, tmp_path) -> None:
+    room = client.get("/api/room").json()
+    room["room"] = {"size_x": 5.0, "size_y": 4.0, "size_z": 3.0}
+    client.put("/api/room", json=room).raise_for_status()
+    geometry = {"x": 1.0, "y": 2.0, "z": 2.0, "aim": {"x": 2.0, "y": 2.0, "z": 0.0}}
+    view = client.put("/api/map/fixtures/dj-spot-1/geometry", json=geometry)
+    view.raise_for_status()
+    spot = next(f for f in view.json()["fixtures"] if f["id"] == "dj-spot-1")
+    assert spot["origin"] == {"x": 1.0, "y": 2.0, "z": 2.0}
+    assert spot["live_hit"] == {"x": 2.0, "y": 2.0, "z": 0.0}
+    assert json.loads((tmp_path / "map.json").read_text())["fixtures"]["dj-spot-1"] == geometry
+    view = client.put("/api/map/fixtures/dj-spot-1", json={"x": 1.5, "y": 2.0})
+    view.raise_for_status()
+    saved = json.loads((tmp_path / "map.json").read_text())["fixtures"]["dj-spot-1"]
+    assert saved["z"] == 2.0 and saved["aim"] == geometry["aim"]
+    assert client.put("/api/map/fixtures/dj-spot-1/geometry", json={**geometry, "z": 4.0}).status_code == 422
+    assert client.put("/api/map/fixtures/moving-head-1/geometry", json=geometry).status_code == 422
+
+
 def test_map_shows_strobe_rate_for_live_and_preview(client) -> None:
     def bar() -> dict:
         return next(f for f in client.get("/api/map").json()["fixtures"] if f["id"] == "led-bar-1")

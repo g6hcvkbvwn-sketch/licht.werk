@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import {
   deleteTarget, deleteZone, getCurrentSurfacePoint, getHeads, getRoom, putRoom, putZone,
-  SURFACE_AXES, type HeadInfo, type RoomDocument, type Surface,
+  SURFACE_AXES, type HeadInfo, type RoomDocument, type Surface, type Target,
 } from "./api";
 import DialogFrame from "./DialogFrame";
 import { toId } from "./ZoneEditor";
 
 export default function PositionDialog({ onClose, headIds, manage = false, initialKind = "target", initialItem }: {
-  onClose: () => void; headIds: string[]; manage?: boolean; initialKind?: "target" | "zone"; initialItem?: string | null;
+  onClose: (saved?: boolean) => void; headIds: string[]; manage?: boolean; initialKind?: "target" | "zone"; initialItem?: string | null;
 }) {
   const [kind, setKind] = useState<"target" | "zone">(initialKind);
   const [name, setName] = useState("");
@@ -41,9 +41,10 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
           loadedSurface = item.surface;
           const axes = SURFACE_AXES[item.surface];
           loaded = { cornerLength: String(item.corner[axes.length]), cornerWidth: String(item.corner[axes.width]),
-            length: String(item.length), width: String(item.width) };
+            length: String(item.length), width: String(item.width), thickness: String(item.thickness ?? 0) };
         } else loaded = { x: item.x === null ? "" : String(item.x),
-          y: item.y === null ? "" : String(item.y), z: item.z === null ? "" : String(item.z) };
+          y: item.y === null ? "" : String(item.y), z: item.z === null ? "" : String(item.z),
+          shape: item.object?.shape ?? "", objectSize: item.object ? String(item.object.size) : "" };
         setValues(loaded);
         setBaseline(JSON.stringify([initialKind, item.name, loadedSurface, loaded]));
       }
@@ -67,11 +68,12 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
       const a = SURFACE_AXES[item.surface];
       nextValues = {
         cornerLength: String(item.corner[a.length]), cornerWidth: String(item.corner[a.width]),
-        length: String(item.length), width: String(item.width),
+        length: String(item.length), width: String(item.width), thickness: String(item.thickness ?? 0),
       };
     } else if (item && "x" in item) {
       nextValues = { x: item.x === null ? "" : String(item.x),
-        y: item.y === null ? "" : String(item.y), z: item.z === null ? "" : String(item.z) };
+        y: item.y === null ? "" : String(item.y), z: item.z === null ? "" : String(item.z),
+        shape: item.object?.shape ?? "", objectSize: item.object ? String(item.object.size) : "" };
     }
     setName(nextName); setSurface(nextSurface); setValues(nextValues);
     setBaseline(snapshot(nextKind, nextName, nextSurface, nextValues));
@@ -82,7 +84,7 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
     try {
       if (!head) throw new Error("Choose which moving head to use.");
       const point = await getCurrentSurfacePoint(head);
-      setValues({ x: String(point.x), y: String(point.y), z: String(point.z) });
+      setValues(current => ({ ...current, x: String(point.x), y: String(point.y), z: String(point.z) }));
       setEstimate(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -94,18 +96,25 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
     try {
       if (kind === "target") await deleteTarget(editing);
       else await deleteZone(editing);
-      onClose();
+      onClose(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally { setSaving(false); }
   };
   const axes = SURFACE_AXES[surface];
   const fieldProblem = (key: string): string | null => {
-    const text = values[key]?.trim();
+    const text = (key === "thickness" ? values[key] ?? "0" : values[key])?.trim();
     const value = text ? Number(text.replace(",", ".")) : NaN;
     if (!Number.isFinite(value)) return "Enter a number in metres.";
-    const dimension = key === "length" || key === "width";
+    const dimension = key === "length" || key === "width" || key === "objectSize";
     if (dimension ? value <= 0 : value < 0) return dimension ? "Must be greater than 0 m." : "Must be 0 m or greater.";
+    if (key === "objectSize") return null;
+    if (key === "thickness") {
+      const axis = surface === "floor" || surface === "ceiling" ? "z"
+        : surface === "booth_wall" || surface === "far_wall" ? "y" : "x";
+      const limit = room?.room[`size_${axis}`];
+      return limit != null && value > limit ? `Must fit within the room's ${axis} dimension (${limit} m).` : null;
+    }
     const axis = key === "cornerLength" || key === "length" ? axes.length
       : key === "cornerWidth" || key === "width" ? axes.width : key as "x" | "y" | "z";
     const limit = room?.room[`size_${axis}`];
@@ -117,12 +126,13 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
     }
     return null;
   };
-  const keys = kind === "target" ? ["x", "y", "z"] : ["cornerLength", "cornerWidth", "length", "width"];
+  const keys = kind === "target" ? ["x", "y", "z", ...(values.shape ? ["objectSize"] : [])]
+    : ["cornerLength", "cornerWidth", "length", "width", "thickness"];
   const invalid = !name.trim() || !toId(name) || keys.some((key) => fieldProblem(key) !== null);
   const field = (key: string, label: string) => {
     const problem = fieldProblem(key);
     return <label key={key}>{label}
-      <input required inputMode="decimal" value={values[key] ?? ""}
+      <input required inputMode="decimal" value={values[key] ?? (key === "thickness" ? "0" : "")}
         aria-invalid={Boolean(problem)}
         onChange={(e) => setValues({ ...values, [key]: e.target.value })} />
       {problem && <small role="status" className="error-text">{problem}</small>}
@@ -136,7 +146,7 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
       const id = editing || toId(name);
       if (!id) throw new Error("Enter a name with at least one letter or digit.");
       const number = (key: string) => {
-        const text = values[key]?.trim();
+        const text = (key === "thickness" ? values[key] ?? "0" : values[key])?.trim();
         const result = text ? Number(text.replace(",", ".")) : NaN;
         if (!Number.isFinite(result)) throw new Error(`Enter ${key} in metres.`);
         return result;
@@ -145,8 +155,10 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
       if (kind === "target") {
         if (!editing && room.targets.length >= 24) throw new Error("All 24 target pads are occupied.");
         if (!editing && room.targets.some((t) => t.id === id)) throw new Error("A target with this name already exists.");
-        const target = {
+        const target: Target = {
           id, name: name.trim(), x: number("x"), y: number("y"), z: number("z"),
+          object: values.shape === "cube" || values.shape === "sphere"
+            ? { shape: values.shape, size: number("objectSize") } : null,
         };
         if (editing && !room.targets.some((t) => t.id === id)) throw new Error("This target was deleted. Reopen the dialog.");
         await putRoom({ ...room, targets: editing
@@ -159,9 +171,10 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
           id, name: name.trim(), surface, mode: room.zones.find((z) => z.id === editing)?.mode ?? "exclude",
           corner: { [axes.length]: number("cornerLength"), [axes.width]: number("cornerWidth") },
           length: number("length"), width: number("width"),
+          thickness: number("thickness"),
         });
       }
-      onClose();
+      onClose(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -210,6 +223,13 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
           </label>
           <button type="button" disabled={!head} onClick={() => void storePosition()}>Store current position</button>
           {field("x", "x (m)")}{field("y", "y (m)")}{field("z", "z (m)")}
+          <label>Object around target
+            <select value={values.shape ?? ""} onChange={(e) => setValues({ ...values, shape: e.target.value })}>
+              <option value="">None</option><option value="cube">Cube</option><option value="sphere">Sphere</option>
+            </select>
+          </label>
+          {values.shape && field("objectSize", values.shape === "cube" ? "Edge length (m)" : "Diameter (m)")}
+          <p className="muted">Objects affect the 3D illustration only, not real-light beam protection.</p>
           <p className="muted">{estimate ? "Calculated surface estimate loaded; review and Save. " : ""}
             Calculated estimate, not a measured position.</p>
           <details className="muted"><summary>How the estimate works</summary>
@@ -224,6 +244,8 @@ export default function PositionDialog({ onClose, headIds, manage = false, initi
           {field("cornerWidth", `Corner ${axes.width} (m)`)}
           {field("length", `Length (${axes.length}, m)`)}
           {field("width", `Width (${axes.width}, m)`)}
+          {field("thickness", "Thickness into room (m; 0 = surface)")}
+          <p className="muted">Thickness affects the 3D illustration only, not real-light beam protection.</p>
           <p className="muted">{editing ? "Changes affect every strip using this zone." : "New zones do not grant beam permission. Include them using the strip's zone pads."}</p>
         </>}
         </fieldset>

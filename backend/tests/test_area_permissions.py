@@ -342,6 +342,9 @@ def test_api_override_is_visible_and_map_returns_projected_beam(tmp_path):
         entry = next(f for f in client.get("/api/map").json()["fixtures"] if f["id"] == HEAD)
         assert entry["live_beam"] == pytest.approx([2.0, 3.0])
         assert entry["preview_beam"] == pytest.approx([2.0, 3.0])
+        assert entry["origin"] == {"x": 2.0, "y": 3.0, "z": 4.0}
+        assert entry["live_hit"] == pytest.approx({"x": 2.0, "y": 3.0, "z": 0.0})
+        assert entry["preview_hit"] == pytest.approx({"x": 2.0, "y": 3.0, "z": 0.0})
         assert entry["setup_override"] is True
         assert client.post("/api/preview", json={"active": True}).status_code == 200
         response = client.put("/api/zones/all-floor", json=ALL_FLOOR.model_dump(mode="json"))

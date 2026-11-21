@@ -25,7 +25,7 @@ import OlaSetupNotice from "./OlaSetupNotice";
 import MidiPanel from "./MidiPanel";
 import PositioningPanel from "./PositioningPanel";
 import ShowPanel, { ShowStatusStrip } from "./ShowPanel";
-import RoomMap from "./RoomMap";
+import RoomMonitor3D from "./RoomMonitor3D";
 import SetupPanel from "./SetupPanel";
 import NetworkPanel from "./NetworkPanel";
 
@@ -218,7 +218,7 @@ export default function App() {
       )}
       {page === "diagnostics" && <DiagnosticsPanel />}
       {page === "show" && <>
-        <RoomMap />
+        <RoomMonitor3D />
         <ShowPanel onScenesChanged={() => void getScenes().then(setScenes).catch(() => {})} />
       </>}
       {page === "setup" && <SetupPanel />}

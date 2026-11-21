@@ -3,14 +3,16 @@
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .fixture_service import FixtureController
-from .room import RigStore
+from .room import RigStore, Target
 from .room_map import PLACEHOLDER_ROOM, RGB, MapPosition, MapStore, light_colour, ring_colours
+from .positioning import Point
 from .scenes import PersistenceError
 from .service import LightingService
 from .strobe import strobe_hz
+from .zones import Zone, inside_room, room_hit
 
 
 class MapFixture(BaseModel):
@@ -25,6 +27,11 @@ class MapFixture(BaseModel):
     preview_strobe_hz: Optional[float]  # same for the state being edited
     live_beam: Optional[list[float]] = None
     preview_beam: Optional[list[float]] = None
+    origin: Optional[Point] = None
+    aim: Optional[Point] = None
+    live_hit: Optional[Point] = None
+    preview_hit: Optional[Point] = None
+    kind: str = "light"
     shape: Optional[str] = None
     guard_reason: Optional[str] = None
     setup_override: bool = False
@@ -39,9 +46,18 @@ class MapFixture(BaseModel):
 class MapView(BaseModel):
     width: float  # room x size in metres
     depth: float  # room y size in metres
+    height: Optional[float] = None
     measured: bool  # False = placeholder size, for drawing only
     preview_active: bool
     fixtures: list[MapFixture]
+    targets: list[Target] = Field(default_factory=list)
+    zones: list[Zone] = Field(default_factory=list)
+
+
+class MapPlacement(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    x: float = Field(ge=0, allow_inf_nan=False)
+    y: float = Field(ge=0, allow_inf_nan=False)
 
 
 def build_router(
@@ -74,6 +90,17 @@ def build_router(
             moving_head = "pan" in editing and "tilt" in editing
             live_hit = guard.hit(fixture_id, output["pan"], output["tilt"]) if guard and moving_head else None
             preview_hit = guard.hit(fixture_id, editing["pan"], editing["tilt"]) if guard and moving_head else None
+            origin = rig.head(fixture_id).position if moving_head else (
+                Point(x=position.x, y=position.y, z=position.z)
+                if position and position.z is not None else None
+            )
+            fixed_hit = None
+            if not moving_head and origin and position and position.aim and rig.room_file().size:
+                direction = tuple(getattr(position.aim, axis) - getattr(origin, axis) for axis in ("x", "y", "z"))
+                fixed_hit = room_hit(origin, direction, rig.room_file().size)
+            kind = ("head" if moving_head else "haze" if {"pump", "fan"} <= output.keys()
+                    else "wash" if fixture.patch.definition == "cameo-thunder-wash-100-rgb"
+                    else "spot" if fixture.patch.definition == "cameo-q-spot-15-rgbw-bk" else "light")
             fixtures.append(MapFixture(
                 id=fixture_id, name=fixture.patch.name, enabled=enabled,
                 x=position.x if position else None, y=position.y if position else None,
@@ -83,6 +110,10 @@ def build_router(
                 preview_strobe_hz=strobe_hz(fixture, editing.get("strobe")) if enabled else None,
                 live_beam=[live_hit.x, live_hit.y] if live_hit and enabled else None,
                 preview_beam=[preview_hit.x, preview_hit.y] if preview_hit and enabled else None,
+                origin=origin, aim=position.aim if position and not moving_head else None,
+                live_hit=live_hit if moving_head else fixed_hit,
+                preview_hit=preview_hit if moving_head else fixed_hit,
+                kind=kind,
                 shape={"cameo-thunder-wash-100-rgb": "rectangle", "cameo-q-spot-15-rgbw-bk": "spot"}.get(fixture.patch.definition),
                 guard_reason=guard.reason(fixture_id, editing["pan"], editing["tilt"], live=False) if guard and moving_head else None,
                 setup_override=guard.setup_override(fixture_id) if guard and moving_head else False,
@@ -95,9 +126,10 @@ def build_router(
                 live_ring_strobe_hz=strobe_hz(fixture, output.get("ring_strobe"), "ring_strobe") if enabled else None,
                 preview_ring_strobe_hz=strobe_hz(fixture, editing.get("ring_strobe"), "ring_strobe") if enabled else None,
             ))
+        room = rig.room_file()
         return MapView(
-            width=width, depth=depth, measured=measured,
-            preview_active=controller.preview_active(), fixtures=fixtures,
+            width=width, depth=depth, height=rig.room_file().room.size_z, measured=measured,
+            preview_active=controller.preview_active(), fixtures=fixtures, targets=room.targets, zones=room.zones,
         )
 
     @router.get("", response_model=MapView)
@@ -105,7 +137,7 @@ def build_router(
         return view()
 
     @router.put("/fixtures/{fixture_id}", response_model=MapView)
-    def place(fixture_id: str, position: MapPosition) -> MapView:
+    def place(fixture_id: str, position: MapPlacement) -> MapView:
         try:
             controller.patch.get(fixture_id)
         except KeyError as error:
@@ -116,6 +148,37 @@ def build_router(
                 status_code=422,
                 detail=f"Position must be inside the room (0-{width:g} m by 0-{depth:g} m).",
             )
+        previous = store.get(fixture_id)
+        position_3d = MapPosition(x=position.x, y=position.y,
+                                  z=previous.z if previous else None,
+                                  aim=previous.aim if previous else None)
+        try:
+            store.place(fixture_id, position_3d)
+        except PersistenceError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from error
+        return view()
+
+    @router.put("/fixtures/{fixture_id}/geometry", response_model=MapView)
+    def put_geometry(fixture_id: str, position: MapPosition) -> MapView:
+        try:
+            fixture = controller.patch.get(fixture_id)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=f"Unknown fixture '{fixture_id}'.") from error
+        if {"pan", "tilt"} <= set(fixture.mode.attributes()):
+            raise HTTPException(status_code=422, detail="Edit moving-head mounting through head setup.")
+        size = rig.room_file().size
+        if size is None:
+            raise HTTPException(status_code=422, detail="Measure the room before setting 3D geometry.")
+        if position.z is None:
+            raise HTTPException(status_code=422, detail="A fixture height is required.")
+        origin = Point(x=position.x, y=position.y, z=position.z)
+        if not inside_room(origin, size) or (position.aim and not inside_room(position.aim, size)):
+            raise HTTPException(status_code=422, detail="Position and aim must be inside the room.")
+        if position.aim == origin:
+            raise HTTPException(status_code=422, detail="Aim must differ from fixture position.")
+        if (position.aim and {"pump", "fan"} <= set(fixture.mode.attributes())
+                and position.aim.x == origin.x and position.aim.y == origin.y):
+            raise HTTPException(status_code=422, detail="Haze direction must point away from the fixture in x/y.")
         try:
             store.place(fixture_id, position)
         except PersistenceError as error:

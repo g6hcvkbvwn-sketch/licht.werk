@@ -13,7 +13,7 @@ from lichtwerk.fixtures import load_fixture_library
 from lichtwerk.output import SimulatedDmxOutput
 from lichtwerk.patch import PatchedFixture, build_patch
 from lichtwerk.positioning import HeadCalibration, HeadSetup, Point
-from lichtwerk.room import HeadAssignment, HeadsFile, RigStore, Room, RoomFile, Target
+from lichtwerk.room import HeadAssignment, HeadsFile, RigStore, Room, RoomFile, Target, TargetObject, room_problems
 from lichtwerk.service import LightingService
 from lichtwerk.zones import Zone, room_hit
 
@@ -128,6 +128,52 @@ def test_zone_validation() -> None:
     zone = Zone(id="z", name="Z", surface="left_wall", corner={"y": 7.0, "z": 0.0}, length=2.0, width=1.0)
     assert "beyond the room" in zone.fit_problem(SIZE)
     assert zone.fit_problem((None, None, None)) is None
+
+
+def test_display_objects_validate_and_preserve_legacy_room_geometry() -> None:
+    zone = Zone(id="z", name="Z", surface="floor", corner={"x": 1.0, "y": 1.0}, length=1.0, width=1.0)
+    target = Target(id="t", name="T", x=1.0, y=1.0, z=0.0)
+    assert zone.thickness == 0
+    assert target.object is None
+    with pytest.raises(ValidationError):
+        Zone(**{**zone.model_dump(), "thickness": -1.0})
+    with pytest.raises(ValidationError):
+        TargetObject(shape="sphere", size=0.0)
+    with pytest.raises(ValidationError):
+        Target(id="t", name="T", object=TargetObject(shape="cube", size=1.0))
+    thick = Zone(**{**zone.model_dump(), "thickness": 5.0})
+    document = RoomFile(room=Room(size_x=6.0, size_y=8.0, size_z=4.5), zones=[thick])
+    assert any("thickness" in problem for problem in room_problems(document))
+    assert thick.contains(Point(x=1.5, y=1.5, z=0.0), SIZE)
+    assert not thick.contains(Point(x=1.5, y=1.5, z=1.0), SIZE)
+
+
+def test_map_exposes_saved_display_objects(client) -> None:
+    room = client.get("/api/room").json()
+    room["targets"][0]["object"] = {"shape": "sphere", "size": 0.8}
+    room["zones"][0]["thickness"] = 0.5
+    assert client.put("/api/room", json=room).status_code == 200
+    data = client.get("/api/map").json()
+    assert data["targets"][0]["object"] == {"shape": "sphere", "size": 0.8}
+    assert data["zones"][0]["thickness"] == 0.5
+
+
+def test_display_objects_do_not_change_real_beam_guard() -> None:
+    patch = make_patch()
+    rig = make_rig(patch)
+    permit_floor(rig)
+    controller, _ = make_controller(patch, rig)
+    before = controller.guard.hit(HEAD, 0.0, 0.5)
+    reason = controller.guard.reason(HEAD, 0.0, 0.5)
+    document = rig.room_file()
+    document.zones = [
+        Zone(**{**zone.model_dump(), "thickness": 2.0}) if zone.id == ALL_FLOOR.id else zone
+        for zone in document.zones
+    ]
+    document.targets[0].object = TargetObject(shape="cube", size=1.0)
+    rig.set_room_file(document)
+    assert controller.guard.hit(HEAD, 0.0, 0.5) == before
+    assert controller.guard.reason(HEAD, 0.0, 0.5) == reason
 
 
 def test_room_hit_finds_floor_and_walls() -> None:

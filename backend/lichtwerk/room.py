@@ -11,7 +11,7 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock, local
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -37,6 +37,13 @@ class Room(BaseModel):
     size_z: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
 
 
+class TargetObject(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    shape: Literal["cube", "sphere"]
+    size: float = Field(gt=0, allow_inf_nan=False)
+
+
 class Target(BaseModel):
     """A named place to aim at. Coordinates are null until measured."""
 
@@ -47,11 +54,14 @@ class Target(BaseModel):
     x: Optional[float] = Field(default=None, allow_inf_nan=False)
     y: Optional[float] = Field(default=None, allow_inf_nan=False)
     z: Optional[float] = Field(default=None, allow_inf_nan=False)
+    object: Optional[TargetObject] = None
 
     @model_validator(mode="after")
     def _all_or_none(self) -> "Target":
         if len({self.x is None, self.y is None, self.z is None}) != 1:
             raise ValueError(f"Target '{self.id}': x, y and z are set together or not at all.")
+        if self.object is not None and self.x is None:
+            raise ValueError(f"Target '{self.id}': coordinates are required for an object.")
         return self
 
     @property

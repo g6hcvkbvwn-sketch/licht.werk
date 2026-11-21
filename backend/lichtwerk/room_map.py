@@ -13,6 +13,7 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .patch import ResolvedFixture
+from .positioning import Point
 from .rings import ring_segments, segment_colour_attributes
 from .scenes import PersistenceError, write_json_atomic
 
@@ -27,6 +28,8 @@ class MapPosition(BaseModel):
 
     x: float = Field(ge=0, allow_inf_nan=False)
     y: float = Field(ge=0, allow_inf_nan=False)
+    z: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    aim: Optional[Point] = None
 
 
 class MapFile(BaseModel):
@@ -75,7 +78,7 @@ class MapStore:
     def _save(self, positions: dict[str, MapPosition]) -> None:
         """Write first, then update memory, so a failed write changes nothing."""
         if self._path is not None:
-            data = MapFile(fixtures=dict(sorted(positions.items()))).model_dump(mode="json")
+            data = MapFile(fixtures=dict(sorted(positions.items()))).model_dump(mode="json", exclude_none=True)
             try:
                 write_json_atomic(self._path, data)
             except OSError as error:

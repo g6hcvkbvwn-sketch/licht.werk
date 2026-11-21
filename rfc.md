@@ -1,228 +1,143 @@
-# RFC: Performance mode (draft v2, 2 November 2026)
+# RFC board
 
-Status: milestones 1–5 (looks, wait for NEXT, accents, quantize and live modifiers)
-and two-state zone permissions are implemented; club test pending.
-The original long draft is kept outside the repo as a reference.
+## Proposal: single 3D live / preview monitor
 
-## 1. Problem
+**Status:** implemented in the web app; Safari testing and a later club
+comparison are pending. The limited 3D monitor is in scope in
+[project.md](project.md#7-user-interface). No desktop build has been made.
 
-Scenes and sequences already work well live. What is slow:
+### Goal and interaction
 
-- **A scene recall only sets static values.** Its FX must be launched separately per strip
-  (SCENE LAUNCH → column pad, maybe Combo, maybe COLOR palette, maybe Aim/route).
-  A "drop" today means 6–10 presses in 3–4 menus, during the musical moment.
-- **A sequence only plays scenes** (no FX) and runs strictly on its timer. It cannot
-  "build, then wait until the DJ drops".
-- **No short accents.** Apart from FLASH (full intensity per strip) there is no
-  "hit something for a moment, then go back to what was running".
-- **Launches happen when the button is pressed**, not on the beat.
+- Replace the two side-by-side room monitors with one simple 3D view of the room.
+  It shows **LIVE** normally and switches immediately to **PREVIEW** when Preview
+  starts. GO returns the view to **LIVE**. No separate selector is needed: the
+  real room shows live output while the monitor shows the staged preview. This
+  display must not itself start Preview, press GO, change lighting state or send DMX.
+- Show fixture colours and brightness, moving-head beams and surface hits, ring
+  sections, strobe, haze and current effects in the selected context, using the
+  existing rendered output. Keep fixture names, true output percentages, safety
+  warnings, enlarged view and unplaced-fixture information legible.
+- Show the entire room from outside, with an unobstructed view into it. Use a
+  camera looking at the room centre, with 360° horizontal orbit, elevation,
+  zoom and a reset button. Keep controls usable in the controller's narrow pane
+  and enlarged view.
+- Preserve fixture placement in an explicit **Edit positions** mode. The user
+  prefers visual setup: place fixed fixtures and set their aim visually, with a
+  clear way to adjust height and distinguish position from aim. An orthographic
+  top-down placement aid can avoid ambiguous 3D dragging; it is an editing tool,
+  not a second output monitor. Unplaced fixtures remain visible in the tray.
 
-Goal: **fewer presses at the musical moment**, not more features. Prepare looks calmly,
-fire them with one press, on the beat.
+### What the current system can and cannot tell us
 
-## 2. Review of the original draft
+- `/api/map` supplies separate live/preview colours, brightness, strobe, ring
+  sections, haze and 3D moving-head hits and origins. It is polled every 400 ms.
+  Hits use the existing calibrated beam / room intersection logic, not a second,
+  frontend-only aiming or safety calculation.
+- The stored map positions are x/y display positions; calibrated moving-head
+  mounting positions are separate 3D data. Agree how they relate before
+  drawing a beam: use the calibrated origin when available, and do not silently
+  treat an independently placed map dot as a calibrated mounting point.
+- Fixed lights and the hazer do not all have configured 3D mounting positions,
+  directions, beam angles or target surfaces in the map data. Include a setup
+  visual setup workflow in the first version for their positions and, for fixed
+  lights, aim. Store position and aim in the existing room coordinate system; a
+  hazer needs a location and an x/y emission direction. Existing x/y map positions
+  can be starting points, but height and aim need user input. Until configured,
+  show output indicators and mark spatial projections unavailable. Beam width
+  must be verified or explicitly schematic; never guess fixture specifications.
+- Output is commanded/estimated, not sensor feedback. Calibration error,
+  movement lag, beam width, obstructions and reflections are not measured; a
+  surface hit is not a safety guarantee. Never bypass beam guard, blackout,
+  master or other output protections. Preserve the existing distinction that
+  Preview ignores blackout for its rehearsal display, while LIVE reflects it.
+- The 400 ms update interval limits how accurately fast FX and movement can be
+  displayed. Strobe is represented schematically with the existing screen blink
+  cap; ring orientation and haze remain illustrative, not physical simulation.
+  Measure responsiveness before deciding whether a faster update mechanism is
+  necessary; do not imply the monitor reproduces every DMX frame.
 
-| Original idea | Decision | Why |
-|---|---|---|
-| New Performance Cue engine (steps, actions, ownership, return modes) | **Replace** by extending **Sequences** | Sequences already have steps, beat/seconds timing, start/stop/overlap rules. A second engine would duplicate them. |
-| Free action lists (set parameter, set position, blackout …) per step | **Replace** by **capturing a live look** | Building action lists in an editor is slow and error-prone. Capturing what you see on the rig is fast and matches how you already work. |
-| HOLD / wait for GO | **Keep** (as a sequence step "wait for NEXT") | This is the core value for DJ sets. |
-| Name "GO" | **Rename** to **NEXT** | GO already means "send the preview to live". Two GOs would be dangerous. |
-| PREVIOUS_STATE / temporary overrides / RELEASE | **Simplify** to **accent pads** | Same idea as FLASH: temporary, render-time, never changes stored data. |
-| Quantization | **Keep**, small: off / next beat | Real benefit, built on the existing tempo clock. |
-| Separate Performance UI / programming mode | **Drop** | The APC is the performance surface. The scenes pad page becomes the "looks" page; the screen only shows status. |
-| Shows / set lists, NEXT/BACK through cues | **Later** | DJ sets aren't predictable; the pad grid already acts as the set list. |
-| Parameterised macros, OSC/Resolume, timelines, scripting | **Later / never** | Outside the "fewer presses" goal. |
-| 24 starter presets | **Drop** | They would be guesses about your rig. You capture your own. |
-All rows agreed (2 November 2026).
+### Proposed implementation steps
 
-## 3. What we build
+1. Finalise the setup workflow and scope; amend [project.md](project.md) to
+   explicitly allow this limited 3D monitor.
+2. Extend the existing map response with room height and available calibrated
+   3D head origins and live/preview surface hits. Add validated, persistent
+   fixed-fixture geometry and setup controls, preserving existing positions,
+   files and configurations. Retain the existing map placement API and old x/y
+   fields unless a deliberate migration is agreed.
+3. Build a single room view that follows the application's Preview state. Draw a simple room,
+   fixtures and schematic beams/surface hits, reusing current output colours,
+   rings, haze and strobe information. Keep existing edit and enlarge workflows.
+   Choose the simplest rendering method that provides the agreed orbit and
+   legibility; if a 3D dependency is needed, explain the trade-off before adding it.
+4. Verify separately in simulation: automatic live/preview switching and GO, live exceptions,
+   blackout/master, colours and effects, moving and blocked beams, rings, haze,
+   missing calibration/positions, fixture editing, camera controls, resizing and
+   reduced-motion behaviour. Add focused automated tests for geometry/data and
+   selection; visually check both compact and enlarged views. No real DMX tests.
+5. Update setup and usage documentation. A supervised club comparison can assess
+   how well the estimated hits match the physical fixtures; it cannot certify safety.
 
-### A. Looks = scenes that can include FX
-- A scene can optionally carry an **FX set**: per strip, the running Dimmer / Colour / Move FX
-  or Combo, with their live tweaks (knobs, palette, Move route).
-- Scenes without an FX set behave exactly as today (FX untouched).
-- **One list, one page:** for the user everything is a **look** (the UI no longer says
-  "scene"; internally `scenes.json` and the API keep their names). The pad page is called
-  LOOKS; there is no separate page.
-  - On screen, a pad with an FX set shows a small **FX** badge.
-  - The APC pad keeps its scene colour; its LED cannot show a symbol.
-- **Store live look:** SHIFT + an empty pad opens the look editor and runs **Capture live**.
-  Every capture stores static values plus running FX **and** the group/single mode of the
-  strips involved (also when no FX runs). "Values only" turns a look back into one that
-  leaves FX and modes alone (like old scenes). Blackout, master, FLASH,
-  strobe-hold and preview-only changes are never captured.
-- Recall = one pad press, as today. It applies values **and** starts/stops FX on the
-  strips whose fixtures are in the look. Strips not in the look keep running (e.g. hazer,
-  DJ spots).
+### Still to decide
 
-### B. Sequences that can wait for you
-- Each step is **either** timed (fade + hold, as today) **or** "wait for NEXT", never
-  both. One sequence can mix both kinds.
-- Steps can use looks, so a sequence can now change FX.
-- Example "Build → Drop": Build A (8 beats) → Build B (wait for NEXT) → Drop (4 beats)
-  → Peak (wait for NEXT) → ….
-- **NEXT = SCENE LAUNCH 5.** It blinks white while a step waits and is dim while a
-  sequence runs. The user wins (Q11): NEXT also skips a timed step, and during a fade it
-  starts the next step from the current level. NEXT on the last step ends a one-shot
-  sequence (a loop wraps); NEXT on a paused sequence resumes it.
-- Pressing another sequence pad replaces the running sequence (on the next beat while
-  quantize is on).
+- **Agreed:** visual and XYZ input both update fixture position; fixed-light
+  orientation is set graphically with display-only test beams. Editing a moving
+  head's actual mounting position from the map requires an explicit safety
+  confirmation and the existing positioning service; saving can immediately
+  affect real output through the beam guard.
+- **Agreed:** distinguish narrow moving-head/booth-spot beams from broad wash
+  light; show wash as diffuse, fading light without a ground spot. Haze must
+  travel in its configured room direction as the camera moves. Assess effect
+  smoothness after the first implementation.
+- **Visual setup design:** decide the exact interactions for selecting a fixture,
+  placing it in x/y, adjusting height and pointing it at a surface. Visually
+  entered geometry is an estimate, not physical calibration. Moving-head setup
+  must continue using its existing calibrated geometry and safety controls.
+  > I think the tool shall allow both workflows: free positioning of the fixture in the map and defining this as actual position in the xyz room. And the other way around: user inputs xyz and it is placed in the map. For orientation I think it's fine to let the user do this graphically with test beams turned on on the map.
+- **Effect smoothness:** assess whether 400 ms polling is sufficient for the
+  desired display, or whether the monitor needs faster updates. Neither option
+  should interfere with the lighting output loop.
+  > I suggest we define tests after first implementation to understand whether it's sufficient or not.
 
-### C. Accent pads
-- A pad can be marked **accent**, with a per-pad choice:
-  - **while held** (default, like FLASH);
-  - **for N beats**.
-- Afterwards the previous state returns exactly, including running FX.
-- Temporary and render-time: never changes scenes, FX presets or fader values.
-- *Implemented:* set per pad in the look dialog (SHIFT + pad → "Pad action"). An accent
-  plays the complete look — values, moving-head positions and its FX — on top of the
-  output; strip modes, zone permissions and running FX underneath stay untouched. Move FX
-  follow the current permissions; blocked parts are reported. It acts live, also in
-  preview (like FLASH). Retriggering restarts the beats. The pad is white while active.
+  > What I'm missing: there needs to be a clear distinction between beams (moving heads and DJ booth spots) and wash light as they both provide very different kind of light which should be reflected in the visualization. Again, doesn't need to be a super douper rendering, but good enough to see it - and overall it still should look appealing :-)
 
-### D. Quantize
-- Global **Off / next beat**, toggled with **METRONOME** (its LED shows it is on).
-- Applies to look pads, accent pads, sequence pads and NEXT.
-- While queued, the pad (or NEXT) blinks fast. The screen shows "queued".
-- *Already done:* while a step waits, NEXT (APC and screen) and WAITING FOR NEXT flash
-  on the beat, so the press can be timed by eye.
-- *Implemented:* METRONOME LED flashes on the beat while quantize is on and is dark while
-  off (the on-screen BEAT always shows the beat). Also switchable on screen (QUANT, status
-  strip). A press within 0.1 beat after a beat fires at once. One queued action per kind:
-  a later look press replaces a queued one. A while-held accent let go before its beat
-  plays for one beat. Turning quantize off fires what is queued. Starts off at launch.
+## Performance mode: open work
 
-### E. Status on screen
-The top bar or Controller page shows:
-- the active look;
-- the running sequence and its step;
-- a large **WAITING FOR NEXT** indicator;
-- beats left until the next step;
-- queued actions;
-- **what was blocked** (see rule 4).
+Looks, wait-for-NEXT sequences, accents, quantize, live modifiers and two-state zone permissions are implemented in simulation. Their club tests are still pending.
+For the implemented behaviour and architecture, see [project.md](project.md).
 
-No new page or app mode.
+## Pending club tests
 
-### F. Global live modifiers
-- On-screen controls only, in the existing status strip: **FX speed** and **Sequence speed**
-  each offer **¼× / ½× / 1× / 2× / 4×**,
-  **colour tint**, and **Reset modifiers**. No new APC shortcuts.
-- Speed scales all Dimmer / Colour / Move FX, including rings, Combo and accent FX,
-  without restarting their phase. BPM, sequence steps, quantize and accent durations
-  retain their original timing.
-- Sequence speed independently scales timed holds only (beats or seconds), not fades
-  or WAIT FOR NEXT. ¼× is slower, 4× faster; a live change preserves hold progress.
-  No minimum hold duration is imposed. The beat countdown uses whole beats for integer
-  effective fade/hold timings, otherwise half-beat ticks rounded up, never quarter-beat
-  display updates. Seconds retain one decimal. The actual countdown includes unchanged fades.
-- Tint replaces output colour on all colour-capable lighting fixtures by default,
-  including RGB rings; colour brightness, dimmers and protection remain effective.
-  Explicitly exclude fixtures/groups (e.g. Booth Spots) instead of selecting participants.
-  Exclusions follow physical fixtures across group/single mode and look/sequence changes;
-  excluding a group excludes all its fixtures. Exclusions affect tint only, not global FX
-  speed. Haze is never tinted. Choose a colour, then Apply tint; Tint off reveals the current
-  underlying colours/FX, not a frozen snapshot.
-- These are global **live** controls, including while preview is open. They also
-  appear in the preview monitor. Changes take effect immediately, not quantized.
-- Modifiers and tint exclusions survive look recalls, sequence steps and accents.
-  Reset returns both speeds to 1× and removes tint, keeping exclusions.
-  They are runtime-only: browser reload keeps them; backend restart starts neutral.
-  Capture live and Store current FX never bake them into saved data.
+Test with no audience, using the existing safety precautions and confirmed output
+configuration. Do not send real DMX from automated tests.
 
-## 4. Rules
+- [ ] **Looks and fader pickup:** capture and recall looks with FX and group/single
+  modes; check blocked-part feedback, unaffected strips and fader pickup.
+- [ ] **Sequences and NEXT:** run looks with FX and modes; check timed and waiting
+  steps, NEXT during a fade and on a paused or final step, and the status display.
+- [ ] **Accents:** test held and beat-duration accents, including restoration of
+  the underlying look and FX, and verify NEXT flashes on the beat.
+- [ ] **Quantize:** check next-beat launches of looks, accents, sequences and NEXT,
+  including queued feedback and the METRONOME indicator.
+- [ ] **Live modifiers and zone permissions:** check FX and sequence speed, tint
+  and exclusions, reset, and included/excluded zone behaviour.
+- [ ] **End-to-end performance:** from "Deep Blue", run Build → wait → NEXT on the
+  next beat → Drop (look, strobe and Move FX) → Peak waiting. Trigger a two-beat
+  white accent and confirm Peak and its FX return intact, unrelated strips remain
+  untouched, faders do not jump and DMX output stays smooth.
+- [ ] Re-test features added since v1.0: Combo FX, Colour FX pad picker, the Move FX
+  editor (three modes, map, zone quick-include) and APC pad picking of Move routes.
 
-1. Looks, sequences and accents call existing services (scene recall, FX start/stop,
-   combo, positions). No new lighting engine and no second timer.
-2. Recalling a look changes FX only on strips with fixtures in the look; it stops their
-   other FX. Other strips keep running.
-3. Last input wins: manual faders, knobs or FX after a recall override it until the next
-   recall. Faders use **soft takeover** (section 5).
-4. **The show never stops.** If part of a look cannot run (e.g. a Move FX is not allowed
-   with the current permissions), the rest is applied and the sequence continues.
-   - The blocked part is shown on the APC (error) and on screen ("blocked: Move FX on MH
-     Group – zone not included").
-   - Safety rules (permissions, beam blanking) are never bypassed.
-5. Stopping a sequence cancels all its pending steps; nothing fires afterwards.
-6. Blackout, master, STOP FX, Preview/GO and FLASH work unchanged. In preview, looks
-   and NEXT are staged like everything else.
-7. Data stays in the existing human-readable files (`scenes.json`, sequences, APC pad
-   assignments). Missing FX presets or targets give an actionable error on load,
-   never silent removal.
-8. No real DMX in tests; all behaviour is tested with the simulator.
-
-## 5. Soft takeover for faders (moved here from "Other points")
-
-The APC faders are not motorised. Once looks and sequences change intensities by
-themselves, the physical fader will often be in the wrong place, and touching it would
-make the light jump.
-
-- After a recall, sequence step or FX changes a strip's level, the fader is
-  **detached**. Moving it does nothing until it passes the current level. From then on
-  it controls the level again (last input wins).
-- The on-screen fader shows a ghost marker at the real level and "PICKUP" until it is
-  caught.
-- The master is excluded from scene-triggered pickup, but joins track and haze pump faders in pickup after controller connection or reconnection (approved 21 November 2026).
-- This belongs with milestone 1, because looks are what create the jumps.
-
-## 6. Milestones (each is testable on its own)
-
-1. **Looks:** FX set in scenes, Capture live, FX badge, recall with strip rules,
-   blocked-part feedback, **soft takeover**, tests. *(Done, club test pending.)*
-2. **Wait for NEXT** steps, NEXT on SCENE LAUNCH 5, status display. *(Done, club test
-   pending. Looks used as sequence steps also switch modes and start their FX.)*
-3. **Accent pads.** *(Done, club test pending. NEXT flashes on the beat.)*
-4. **Quantize** (next beat). *(Done, club test pending.)*
-5. **Global live modifiers and two-state zone permissions.** *(Done in simulation;
-   brought forward by request before the club test.)*
-
-**Done when:** from "Deep Blue", one sequence pad runs Build → waits → NEXT fires Drop
-on the next beat (scene + strobe + Move FX) → Peak waits. An accent pad gives a
-2-beat white hit and returns to Peak with its FX intact. Unrelated strips are untouched,
-faders don't jump, and DMX output stays smooth.
-
-Shows and set lists are dropped for now.
-
-## 7. Last open questions
-
-- **Q11 – NEXT on a timed step.** NEXT should only advance a waiting step, but what
-  should it do on a timed step?
-  - (a) Ignore it and show "step is timed".
-  - (b) Skip to the next step anyway.
-
-  **Recommendation: (a).** Your rule "never both for one step" stays clear, and NEXT
-  can't fire a drop too early by mistake.
-  > Answer: no, I want the user to win. If the user decided to move earlier to the next phase, so be it.
-  > (Implemented this way in milestone 2.)
-
-- **Q12 – Group vs single mode in a look.** FX are stored per strip, and the head and bar
-  strips can be in group or single mode.
-  - (a) Recall switches the strip to the mode the look was captured in.
-  - (b) A look only captures FX of the strips active in the current mode and plays them
-    only when that mode is active.
-
-  **Recommendation: (a).** The look then always looks the same, and the ACTIVATOR LEDs
-  show the switch.
-  > Answer: follow recommendation.
-
-- **Q13 – Existing scenes.** Should scenes keep today's behaviour (FX untouched) until
-  you re-capture them as looks? **Recommendation: yes.** Nothing changes until you
-  decide.
-  > Answer: follow recommendation.
-
----
-
-## Other points
-
-- **Done, club test pending — zone permissions:** included/excluded only, per strip/head.
-  Permissions pads toggle cyan/red without moving heads; look and Move editors use the
-  same states. Move's quick include requires confirmation. New zones and legacy neutral
-  zones are excluded; exclusions win on overlaps, including overlaps with newly added
-  zones. Static named-target exceptions remain unchanged. The misleading room-level
-  permission selector is removed; legacy `mode` metadata is preserved for file compatibility.
+The broader club checklist and remaining hardware checks are in
+[project.md](project.md#10-open-items-and-club-checklist). The step-by-step
+[testing.rfc](testing.rfc) also contains earlier tests; its three-state zone
+permission instructions predate the current two-state implementation.
 
 ## Backlog
 
-- Club test (hardware, no party ongoing): re-test the features added since v1.0 on the real rig: Combo FX, Colour FX pad picker, the Move FX editor (three modes, map, zone quick-include) and APC pad picking of Move routes.
-- Moving heads miss precise targets after startup: investigate at the club, together with the club test.
-- OSC implementation and MIDI clock sync from other Mac via Ethernet
+- Investigate moving heads missing precise targets after startup at the club,
+  alongside the club test. See the aim accuracy analysis in
+  [project.md](project.md#later).
+- OSC implementation and MIDI clock sync from another Mac via Ethernet.
+- Shows / set lists and NEXT/BACK through cues remain deferred.
+- Parameterised macros, OSC/Resolume, timelines and scripting were marked later or never; they are not part of the current performance-mode scope.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { deleteTarget, getHeads, getRoom, putRoom, saveHead } from "./api";
 import type { HeadInfo, RoomDocument } from "./api";
 import ZoneEditor, { toId } from "./ZoneEditor";
+import PositionDialog from "./PositionDialog";
 
 type Draft = Record<string, string>;
 
@@ -17,13 +18,15 @@ export default function SetupPanel() {
   const [draft, setDraft] = useState<Draft>({});
   const [message, setMessage] = useState<string | null>(null);
   const [newTarget, setNewTarget] = useState("");
+  const [objectTarget, setObjectTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Draft>({});
 
   const load = useCallback(async () => {
     try {
       const [r, h] = await Promise.all([getRoom(), getHeads()]);
-      setRoom(r);
+      setRoom(previous => previous && JSON.stringify(previous.zones) === JSON.stringify(r.zones)
+        ? { ...r, zones: previous.zones } : r);
       setHeads(h);
       const next: Draft = {};
       for (const axis of ["x", "y", "z"] as const) {
@@ -142,9 +145,9 @@ export default function SetupPanel() {
           All values in meters. Origin = floor corner at the DJ booth wall on the DJ's left; x = to the DJ's right, y = away from the booth, z = up.
           Leave a target empty until it is measured.
         </p>
-        <div className="coords">
+        <div className="coords room-coords">
           <span className="muted">meters</span>
-          <span>x →DJ right</span><span>y →dance floor</span><span>z ↑up</span><span />
+          <span>x →DJ right</span><span>y →dance floor</span><span>z ↑up</span><span /><span />
           <span>Room size</span>
           {field("room.x")}
           {field("room.y")}
@@ -155,11 +158,14 @@ export default function SetupPanel() {
               {field(`t.${t.id}.x`)}
               {field(`t.${t.id}.y`)}
               {field(`t.${t.id}.z`)}
+              <button className="small" disabled={anyDirty} onClick={() => setObjectTarget(t.id)}
+                title="Edit target and its 3D object">Object…</button>
               <button className="small" title="Delete target" onClick={() => removeTarget(t.id, t.name)}>✕</button>
             </div>
           ))}
         </div>
         <p className="muted">Columns: x · y · z</p>
+        <p className="muted">Use Object… beside a target to configure its display-only cube or sphere. Save other edits first.</p>
         <div className="add-target">
           <input
             placeholder="New target name" maxLength={80} value={newTarget}
@@ -169,6 +175,8 @@ export default function SetupPanel() {
         </div>
         <button className="primary" onClick={() => void saveRoom()}>Save room and targets</button>
       </section>
+      {objectTarget && <PositionDialog manage initialKind="target" initialItem={objectTarget} headIds={[]}
+        onClose={(saved) => { setObjectTarget(null); if (saved) void load(); }} />}
       <ZoneEditor room={room} run={run} />
       {heads.map((head) => (
         <section key={head.id} className="setup">

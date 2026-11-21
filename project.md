@@ -37,6 +37,7 @@ This file is the source of truth for **what** LichtWerk does and **how it is bui
 | 8 | MVP commissioning at the club | Done (27 Oct 2026); K2 hardware check and strobe-rate measurements open (section 10) |
 | 9 | OSC / Resolume (optional) | Later |
 | 10 | Effects (chase, colour, movement, BPM) | Done in simulation; hardware test at the club open (section 10) |
+| – | Single 3D room monitor | Implemented; Safari and club verification pending ([RFC](rfc.md#proposal-single-3d-live--preview-monitor)) |
 
 Development runs on the show Mac (macOS 26 "Tahoe", Python 3.13 in `.venv`, OLA 0.10.9). macOS only.
 
@@ -162,7 +163,7 @@ Main backend modules: `fixtures.py`/`patch.py` (definitions and patch), `fixture
 - Ring output is independent of beam target/zone restrictions, missing beam calibration and mandatory dark movement transfers. This explicitly supersedes earlier shared beam/ring blanking. Master and global blackout still affect both; no beam protection is weakened.
 - Scene/sequence authoring asks Uniform ring or Individual sections before displaying section controls. Merely choosing an editor view does not convert or overwrite saved colours; edits/conversion are explicit. Ring edits/FX retain existing Preview/Go and non-destructive scene semantics.
 - Compact controller layout omits persistent explanatory paragraphs and the haze simulation legend, while preserving safety/status indications and control labels.
-- Live/Preview monitors draw independent ring output around each moving-head beam dot: six coloured sections in 37ch mode, a uniform ring in 16ch mode. Ring intensity, FX, master and ring strobe are reflected separately from beam output; Live obeys blackout and Preview follows the existing rehearsal rules. Section layout is schematic, not a claim about physical orientation.
+- The room monitor draws the selected Live or Preview ring output around each moving head: six coloured sections in 37ch mode, a uniform ring in 16ch mode. Ring intensity, FX, master and ring strobe are reflected separately from beam output; Live obeys blackout and Preview follows the existing rehearsal rules. Section layout is schematic, not a claim about physical orientation.
 
 **Approved scene/sequence extension (29 October 2026):**
 - Scene authoring uses columns in controller track order with explicit participation. Each parameter family uses the group or its individual fixtures, never both in newly authored settings; mixed group colour/individual intensity is supported. Existing overlapping entries are preserved until explicitly resolved. Unselected fields remain unchanged. Editing opens saved values without recall; explicit capture fills selected fields from logical base state. Haze pump/fan is opt-in. Master, blackout, held overrides and FX modulation are never captured.
@@ -174,9 +175,9 @@ Main backend modules: `fixtures.py`/`patch.py` (definitions and patch), `fixture
 - Pause freezes sequence timing/fades; Resume continues; Stop freezes commanded values and releases sequence control, without blackout; Restart begins step 1. One-shot holds final values. Blackout does not pause playback, movement or FX. Output delivery failure pauses playback until deliberate resume.
 - Playback uses a launch snapshot, so editing definitions never silently changes a running show. Referenced scenes/targets/zones cannot be deleted without removing/repairing references. Definitions are human-readable, validated, atomically saved; playback never resumes automatically at backend startup.
 - Stop a positioned sequence before editing its destination geometry or room dimensions; this also applies while paused or holding final values. This preserves named-destination snapshot semantics without freezing runtime safety masks. Unrelated geometry and display-name edits remain available.
-- Preview rehearses continuously beside the live show (Live left / Preview right). Go promotes its current state, fade and timeline phase, not step 1. Master/blackout/holds still act live.
-- Preview's room and neutral fixture markers remain visible outside preview mode, never mirroring live output. Staged output is displayed only during Preview. Monitor headers and canvases align horizontally; both monitors sit in the APC40 right pane so pads and tracks use the full controller height. The right pane scrolls when necessary.
-- Haze monitors show an explicitly labelled commanded-haze illustration, not a physical fog prediction: small gray bubbles travel from the hazer toward the room centre, grow and fade away at the end. Fan controls travel speed (zero pauses travel); pump controls brightness, reaching maximum at 100%. Live and preview use their respective values, unaffected by lighting master/blackout; reduced-motion settings pause bubble travel.
+- Preview rehearses continuously independently of the live show. Go promotes its current state, fade and timeline phase, not step 1. Master/blackout/holds still act live.
+- One room monitor switches automatically from Live to Preview and back to Live on Go. The APC40 right pane scrolls when necessary.
+- The monitor shows an illustrative commanded-haze visualization, not a physical fog prediction. Fan affects animation speed (zero pauses it); pump controls brightness. Live and preview use their respective values, unaffected by lighting master/blackout; reduced-motion settings pause animation.
 - Scene zone authoring automatically permits the aimed zone. Additional included/excluded zones are optional under "Include other zones?". Exclusion overlap is warned about, not bypassed. Named zone spot controls are hidden for now; existing saved spot values are preserved.
 
 ### 5.3 Strobe
@@ -215,6 +216,10 @@ Strobe uses the fixtures' **own strobe channel**, never software flashing (DMX/n
 | Right wall | x = room width | y | z |
 
 - The corner is the one closest to the origin, entered as room coordinates; length and width are positive.
+  Optional non-negative thickness extrudes the rectangle into the room for the 3D
+  monitor only; zero keeps it on the room surface. Thickness must fit in the room.
+- Targets may optionally have a display-only cube (edge length) or sphere (diameter)
+  centred on their coordinates. An object may extend beyond the room.
 
 **Assignment and permissions** (RFCs 8/11, 29 October 2026):
 
@@ -241,11 +246,11 @@ Strobe uses the fixtures' **own strobe channel**, never software flashing (DMX/n
 ### 5.5 Preview mode (Milestones 12/13)
 
 - **Live mode** (default): every change goes to the fixtures immediately.
-- **Preview mode:** changes go into a preview state and are shown on screen and on the 2D map, but not sent.
+- **Preview mode:** changes go into a preview state and are shown on screen and on the room monitor, but not sent.
 - **Exceptions that always act live:** Master, Blackout, Flash. They are marked "LIVE" on screen while preview is on.
 - **Go:** pressing the preview button again promotes the whole preview state and current animated sequence phase, preserving an in-flight sequence fade rather than restarting it, and returns to live mode.
 - Toggle: APC40 SESSION RECORD (lit = preview), K2 LAYER (amber = preview, green = live), and a button on screen.
-- *Implementation notes:* there is no "discard"; Go is the only way back to live. Scenes recalled in preview land in the preview; sequence playback and its fades advance independently of live playback. Flash (full intensity in the fixture's current colour, so a fixture with no colour stays dark) and strobe-hold act only on the output while held and never change the stored state; the on-screen faders keep showing the physical fader position, so they behave the same in live and preview. Master and blackout are always live. Compare Live and Preview side by side before Go.
+- *Implementation notes:* there is no "discard"; Go is the only way back to live. Scenes recalled in preview land in the preview; sequence playback and its fades advance independently of live playback. Flash (full intensity in the fixture's current colour, so a fixture with no colour stays dark) and strobe-hold act only on the output while held and never change the stored state; the on-screen faders keep showing the physical fader position, so they behave the same in live and preview. Master and blackout are always live.
 
 ## 6. Controllers
 
@@ -354,21 +359,43 @@ The on-screen 2x2 strip buttons are numbered / A/B on the top row and STROBE / F
 
 ## 7. User interface
 
+- **3D monitor:** replaces the two output
+  monitors with one illustrative 3D room view that automatically follows Live and
+  Preview. GO returns the display to Live. A zoomable camera orbits the room from
+  outside; its default view has the DJ booth at the bottom, x to the right and y
+  away from the booth. Keep the camera angle and zoom while switching app tabs or
+  enlarging the monitor, until the view is reset or the app is reloaded.
+  Show rendered colours, effects, strobe, ring output, haze,
+  moving-head and fixed-spot beams, surface hits and a visibly broader wash; these
+  are schematic estimates, not physical measurements or safety feedback.
+  Position fixtures visually or with XYZ inputs; fixed-light aim is adjusted
+  graphically using display-only test beams. The hazer's configured x/y direction
+  is fixed in room coordinates; pump/fan animate illustrative haze along that
+  direction. Wash uses diffuse, distance-fading light, not a sharp beam or
+  surface spot. Preserve existing configuration.
+  Display zones and optional target objects as translucent shapes. The first
+  object intersected shortens illustrated beams; hiding objects hides their
+  shapes but does not disable that shortening. These objects never alter the
+  room-surface beam guard, target capture, real output or safety permissions.
+  Changes to calibrated moving-head mounting positions require explicit safety
+  confirmation and use the existing validated positioning service; they can
+  affect real aiming, beam protection and the current output. Viewing, orbiting
+  and display-only test beams do not send DMX.
+  Validate in simulation and Safari, without a desktop build or club hardware.
 - High contrast, large controls, no scrolling on the owner's MacBook with a maximized browser (about 1512 × 820 px).
 - **Top bar (always visible):** licht.werk logo, page tabs, Retry on output failure, PREVIEW/GO (plus orange preview indication). SIMULATED and OUTPUT DISABLED remain explicit warnings; healthy enabled real output has no output-status chip. Blackout, output failure, backend loss and safety override warnings remain visible. On pages other than Controller it also shows active scene, master and BLACKOUT. No ARM control.
 - **Branding:** the supplied original 1024px PNG is retained in `frontend/public/lichtwerk-logo.png` as the source for future desktop packaging. The header uses a smaller derivative; browser favicon and Apple touch icon use the same artwork. No desktop application/package is introduced by this change.
 - **On-screen APC40 colour and mode feedback:** between the FLASH buttons and the faders, each strip shows a colour bar with its fixtures' current colour (one segment per fixture, e.g. Head 1 | Head 2; "no colour" when black, so flash would stay dark). Strips not in control (group vs. single) are greyed out and their bar reads STANDBY. On screen only: on the APC40 only the clip pads and Scene Launch buttons have RGB LEDs (protocol v1.2, p. 15); track select, clip stop, activator, solo and record arm are single-colour.
-- **On-screen APC40:** aligned Live/Preview monitors at the top of the right pane; SCENE LAUNCH next to pads, STOP FX beside COLOR, BLACKOUT beside TRACK SELECT, numbered/FLASH/STROBE/A-B in per-strip 2x2 blocks, master fader below. Below the monitors, the right pane contains page/transport and PREVIEW/GO, then beat/TAP/tempo/BPM and six device knobs in the physical three-left-column layout, SHIFT and Target/Zone hint. Scroll the right pane when needed; pads and tracks retain the full controller height.
-- **Monitor fixture labels:** W (Washlight), B1/B2 (booth spots), M1/M2 (moving heads), H (hazer), on both Live and Preview. Full names remain available as tooltips and on controller tracks. Display-only brightness lift maps 5% to about 57% and 10% to about 66% while preserving hue, true percentage readouts and black/off.
+- **On-screen APC40:** the room monitor sits at the top of the right pane; SCENE LAUNCH next to pads, STOP FX beside COLOR, BLACKOUT beside TRACK SELECT, numbered/FLASH/STROBE/A-B in per-strip 2x2 blocks, master fader below. Below the monitor, the right pane contains page/transport and PREVIEW/GO, then beat/TAP/tempo/BPM and six device knobs in the physical three-left-column layout, SHIFT and Target/Zone hint. Scroll the right pane when needed; pads and tracks retain the full controller height.
+- **Monitor fixture labels:** W (Washlight), B1/B2 (booth spots), M1/M2 (moving heads), H (hazer), on both Live and Preview. Full names remain available as tooltips and on controller tracks. Display-only brightness lift maps 5% to about 57% and 10% to about 66% while preserving hue and black/off; fixture intensity percentages are not shown in the 3D monitor.
 - **Pages:**
-  - **Controller** (default): picture of the connected controller with every control's function, value and LED. Side panel: scene capture, collapsible "Assign controls" pane (K2), 2D map.
+  - **Controller** (default): picture of the connected controller with every control's function, value and LED. Side panel: scene capture, collapsible "Assign controls" pane (K2), room monitor.
   - **Fixtures:** scenes and per-fixture sliders.
   - **Positions:** aim at targets/zones, calibration, head controls, zone/target assignment.
   - **Setup:** room size, targets, zones, head mounting.
   - **MIDI:** connection, monitor, learn.
   - **Diagnostics:** output state, universes, patch, warnings, recent errors (never stack traces).
-- **2D map** (Milestone 13): top view (ceiling perspective) of the room. Every fixture is a dot drawn facing the viewer; each dot shows half live colour and half preview colour. A strobing fixture blinks on the map (capped at 8 Hz on screen for comfort) and is labelled with its approximate native rate, e.g. "⚡ off → 10 Hz" (live → preview). Dot brightness is boosted for visibility only (logarithmic curve, so the club's usual 5–20 % range is clearly visible and distinguishable while 100 % stays brightest; anything above 0 is never drawn as dark); the real output level is printed under the name, e.g. "8 %" or "5 % → 15 %" in preview. Fixture map positions are stored in `config/map.json` and placed by the owner on screen ("EDIT POSITIONS": pick a fixture, click in the room, drag to adjust); the booth is at the bottom, x to the DJ's right; until the room is measured the map uses a placeholder room of 5 m × 4 m × 2.5 m (50 m³), which is **only** used for drawing, never for aiming.
-  - RFC update: the LED bar uses a rectangular marker. Moving heads have schematic triangular beam projections from commanded geometry; while previewing, live is a subdued reference and preview is highlighted. Nearly vertical projections use an endpoint marker. These are not physical position feedback. PREVIEW/GO and the map are at the top of the right controller pane, above tempo.
+- **Room monitor:** the 3D model shows the selected Live or Preview output with a display-only brightness lift and soft, continuous beams. Screen strobe is capped at 8 Hz. A top/front plan and XYZ fields edit fixture geometry; fixed-fixture geometry is stored in `config/map.json`, while moving-head positions use the existing calibrated head setup. Missing geometry is reported, not guessed. The model and beam widths are schematic and must not be used as safety feedback.
 
 ## 8. Safety, persistence and testing
 
@@ -541,7 +568,7 @@ Supervised acceptance after restarting the backend:
 
 ## 11. Out of scope
 
-QLC+, Wolfmix integration, pyArtNet, console cue stacks, timecode, 3D visualiser, cloud, mobile apps, user accounts, remote internet control, AI or automatic audio-reactive lighting, a generic fixture library, changes to the Resolume setup.
+QLC+, Wolfmix integration, pyArtNet, console cue stacks, timecode, a full photorealistic 3D visualiser (the limited monitor in section 7 is in scope), cloud, mobile apps, user accounts, remote internet control, AI or automatic audio-reactive lighting, a generic fixture library, changes to the Resolume setup.
 
 ## 12. Rules for GitHub Copilot
 

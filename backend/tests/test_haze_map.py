@@ -7,6 +7,8 @@ from lichtwerk.api import create_app
 from lichtwerk.config import AppConfig, DEFAULT_FIXTURES_DIR
 from lichtwerk.fixtures import load_fixture_library
 from lichtwerk.patch import PatchedFixture, build_patch
+from lichtwerk.room import RigStore, Room, RoomFile
+from lichtwerk.room_map import MapStore
 
 
 def test_haze_map_reports_live_and_preview_independent_of_lighting_blackout():
@@ -36,3 +38,21 @@ def test_haze_map_reports_live_and_preview_independent_of_lighting_blackout():
         promoted = client.get("/api/map").json()["fixtures"][0]
         assert promoted["live_haze"]["pump"] == pytest.approx(0.75)
         assert promoted["preview_haze"] is None
+
+
+def test_haze_direction_is_saved_and_requires_a_horizontal_direction(tmp_path):
+    patch = build_patch([PatchedFixture(
+        id="hazer-1", name="Hazer", definition="look-unique-2-1", mode="2ch",
+        universe=5, start_address=99,
+    )], load_fixture_library(DEFAULT_FIXTURES_DIR), [5])
+    rig = RigStore(patch, room=RoomFile(room=Room(size_x=5.0, size_y=4.0, size_z=3.0)))
+    app = create_app(AppConfig(universes=[5]), patch=patch, rig_store=rig, map_store=MapStore(tmp_path / "map.json"))
+    with TestClient(app) as client:
+        geometry = {"x": 1.0, "y": 2.0, "z": 1.0, "aim": {"x": 3.0, "y": 2.0, "z": 1.0}}
+        response = client.put("/api/map/fixtures/hazer-1/geometry", json=geometry)
+        response.raise_for_status()
+        assert response.json()["fixtures"][0]["aim"] == geometry["aim"]
+        loaded = MapStore.load(tmp_path / "map.json")
+        assert loaded.get("hazer-1").aim.x == 3.0
+        vertical = {**geometry, "aim": {"x": 1.0, "y": 2.0, "z": 2.0}}
+        assert client.put("/api/map/fixtures/hazer-1/geometry", json=vertical).status_code == 422

@@ -9,11 +9,12 @@ type ZoneDraft = {
   cornerWidth: string;
   length: string;
   width: string;
+  thickness: string;
 };
 
 const NEW = "__new__";
 const EMPTY: ZoneDraft = {
-  name: "", surface: "floor", cornerLength: "", cornerWidth: "", length: "", width: "",
+  name: "", surface: "floor", cornerLength: "", cornerWidth: "", length: "", width: "", thickness: "0",
 };
 
 export const toId = (name: string) =>
@@ -28,6 +29,7 @@ const toDraft = (zone: Zone): ZoneDraft => {
     cornerWidth: String(zone.corner[axes.width]),
     length: String(zone.length),
     width: String(zone.width),
+    thickness: String(zone.thickness ?? 0),
   };
 };
 
@@ -50,7 +52,7 @@ export default function ZoneEditor({ room, run }: Props) {
     const next: Record<string, ZoneDraft> = { [NEW]: EMPTY };
     for (const zone of room.zones) next[zone.id] = toDraft(zone);
     setDrafts(next);
-  }, [room]);
+  }, [room.zones]);
 
   const update = (key: string, patch: Partial<ZoneDraft>) =>
     setDrafts((d) => ({ ...d, [key]: { ...(d[key] ?? EMPTY), ...patch } }));
@@ -75,6 +77,7 @@ export default function ZoneEditor({ room, run }: Props) {
         },
         length: number(d.length, "Length"),
         width: number(d.width, "Width"),
+        thickness: number(d.thickness, "Thickness"),
       });
     });
 
@@ -113,6 +116,10 @@ export default function ZoneEditor({ room, run }: Props) {
           width ({axes.width})
           <input inputMode="decimal" value={d.width} onChange={(e) => update(key, { width: e.target.value })} />
         </label>
+        <label>
+          thickness (m)
+          <input inputMode="decimal" value={d.thickness} onChange={(e) => update(key, { thickness: e.target.value })} />
+        </label>
         <button className="primary" onClick={() => void save(key)}>{zone ? "Save" : "Add zone"}</button>
         {zone && <button onClick={() => remove(zone)}>Delete</button>}
       </div>
@@ -126,6 +133,7 @@ export default function ZoneEditor({ room, run }: Props) {
         A zone is a rectangle on the floor, ceiling or a wall. Corner = the corner closest to the origin, in room
         coordinates (m); length and width run along the axes shown. New zones are excluded for every head.
         Include them per head/strip in Aim / Permissions; zone definitions have no global permission.
+        Thickness extends into the room for the 3D display only; it does not change beam protection.
       </p>
       <div className="zone-list">
         {room.zones.map((zone) => row(zone.id, zone))}

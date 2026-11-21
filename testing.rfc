@@ -302,13 +302,14 @@ Do not change the fixture modes or touch other universes/Resolume.
    replace all sections. Capture and a scene sequence must reproduce the sections.
    Sequence Live controls must respect uniform or selected individual ring fields.
 10. Enter PREVIEW. Change ring colours/intensity/strobe and start different ring
-    FX: live rings must remain unchanged. Check both room monitors: each head
-    has six ring sections around its beam dot, showing its respective Live or
-    Preview colours/intensity/FX. A dark beam must not hide an illuminated ring.
-    Inactive Preview retains dark ring outlines. Ring strobe animates only the
+    FX: live rings must remain unchanged. The room monitor switches to PREVIEW:
+    each head has six ring sections around its beam marker, showing staged
+    colours/intensity/FX. A dark beam must not hide an illuminated ring.
+    Ring strobe animates only the
     ring; high rates use the existing screen blink cap. Section order on screen
     is schematic; do not infer physical clockwise orientation from it.
-    Master dims both ring drawings; BLACKOUT darkens Live but not active Preview.
+    Master dims the ring drawing; BLACKOUT affects the live fixtures but not the
+    active Preview drawing.
     GO promotes staged values/current FX
     phase. Beam and ring FX remain independent. Save a ring preset, restart:
     it survives independently of beam presets, but no FX/ring output auto-starts.
@@ -317,17 +318,15 @@ Do not change the fixture modes or touch other universes/Resolume.
 
 ## 6. Animated preview and exact-phase Go
 
-1. Start TEST Tour live. Enter PREVIEW. Confirm two clearly labelled views:
-   Live on the left, Preview on the right.
-   Before entering Preview, its room and neutral fixture markers must be visible,
-   without live colours, beams, strobe or haze. Both monitors belong in the APC40
-   right pane; pads/tracks retain full height and right-pane controls remain scrollable.
-   Both monitor headers and room drawings must align horizontally. At the club's
+1. Start TEST Tour live. Confirm the room monitor is labelled LIVE. Enter PREVIEW
+   and confirm the same monitor switches to PREVIEW. The monitor belongs in the
+   APC40 right pane; pads/tracks retain full height and right-pane controls remain
+   scrollable. At the club's
    normal maximized viewport, device knobs must be visible without being pushed
    below an oversized sequence status panel.
 2. Prepare a different sequence/step order in Preview. Run it long enough to see
-   several animated steps. The physical heads and Live view must continue the
-   original live show, unaffected by preview commands or global-mask changes.
+   several animated steps. The physical heads must continue the original live
+   show, unaffected by preview commands or global-mask changes.
 3. Pause/resume the preview sequence. Only its timeline should pause/resume.
 4. During a nonzero preview fade, press GO. Live must adopt the CURRENT preview
    position/colour/step/fade progress and continue from there, not restart at X.

@@ -148,7 +148,7 @@ API: `GET/PUT /api/room`, `PUT/DELETE /api/zones/{id}`, `DELETE /api/targets/{id
 - `POST /api/apc40/event` — act like the APC40, e.g. `{"kind": "note", "channel": 1, "number": 80, "value": 127}`
 - `PUT /api/apc40/pads/{pad}` — give a scene pad (0–39, top-left = 0) a scene and colour, `{"scene": "test-scene", "colour": "orange"}`; `DELETE /api/apc40/pads/{pad}` clears it
 - `GET /api/preview` — `{"active": true|false}`; `POST /api/preview` with `{"active": true}` starts preview, `{"active": false}` = Go (sends the preview live)
-- `GET /api/map` — 2D map: room size and every fixture's map position, live colour and preview colour
+- `GET /api/map` — room dimensions, fixture geometry, and live/preview output for the room monitor
 - `PUT /api/map/fixtures/{id}` with `{"x": 1.5, "y": 0.4}` (metres, booth side = y 0) places a fixture; `DELETE` removes it
 - `GET /docs` — local interactive API documentation
 
@@ -221,7 +221,13 @@ The APC40 has a fixed logic (see `project.md`, section 6.3): track 1 LED bar, 2 
 
 The **Controller** page shows the on-screen APC40 MKII (the Xone:K2 tab is on hold). It works like the real one (click buttons and pads, drag knobs and faders); SHIFT + pad (or an empty pad) opens the scene/sequence editor for that pad. DEVICE < / DEVICE > on the APC40 select the SCENES / SEQUENCES pad pages (their LEDs show the active page).
 
-**Preview mode:** press **PREVIEW** (top bar, the on-screen button, K2 LAYER or APC40 SESSION RECORD). Changes now only go into the preview; the page gets an orange frame. Press **GO** to send everything at once and return to live. Master, blackout, flash and strobe-hold always act live (marked with a red LIVE badge). The **Room map** in the side panel shows each fixture as a dot (left half = live, right half = preview); use **EDIT POSITIONS** to place the fixtures.
+**Preview mode:** press **PREVIEW** (top bar, the on-screen button, K2 LAYER or APC40 SESSION RECORD). Changes now only go into the preview; the page gets an orange frame. Press **GO** to send everything at once and return to live. Master, blackout, flash and strobe-hold always act live (marked with a red LIVE badge). The single 3D room monitor automatically shows Preview and returns to Live on Go.
+
+Drag the room monitor horizontally to orbit 360° or vertically to change elevation. Scroll over it or use **+ / −** to zoom; **Reset view** restores the booth-side view. Select **EDIT**, choose a fixture, then place it on the top/front plans or enter XYZ coordinates in metres. For fixed lights, use **Aim test beam** and the plans or aim coordinates; its yellow beam is a display-only aid. For the hazer, use **Aim haze direction** to set an X/Y direction on the top view; haze is not shown until its position and direction are configured. Save explicitly. The room must have measured dimensions before saving 3D geometry. Changing a moving head's actual mounting position affects aiming and beam protection, can immediately change real output, and requires confirmation; use blackout and check its real mounting and calibration before using physical output. Missing 3D positions are listed, not guessed. Beams, wash, hits, rings and haze are schematic estimates, not physical measurements or safety feedback.
+
+In the controller target/zone editor, give a zone a thickness in metres (0 keeps it on its surface), or add a centred cube or sphere to a target by entering its edge length or diameter. On the Dimensions page, zone thickness is editable directly and **Object…** beside each target opens its object settings (save other edits first). The monitor remembers its camera angle and zoom when switching app tabs or enlarging it, until reset or page reload. The monitor draws translucent objects and stops illustrated beams at the first object. **Hide objects** hides the shapes but beams still stop there. Objects are display-only: they do not change real-light beam protection or target capture and must not be used as safety feedback.
+
+The monitor shows larger fixture names rather than intensity percentages; beam brightness and colour remain illustrative.
 
 **RFC controller workflow (29 October 2026):**
 - **COLOR** selects colour pads; the selected fixture-colour pad blinks on both hardware and screen. **SCENE LAUNCH 1/2/3/4** selects Dimmer/Colour/Move/Combo; button 5 is unused. Each page has five presets per strip. Press a pad to start/stop it; TRACK SELECT chooses the FX editing strip. **STOP FX / STOP ALL CLIPS** stops that strip's selected beam/ring FX context, not its scene sequence. One effect per family/component runs on a fixture; starting another replaces the conflicting effect as a whole.
@@ -350,7 +356,7 @@ before showing the detailed controls.
 
 Rings stay lit independently of beam targets/zones and dark movement transfers.
 Global master/blackout still apply to both. Ring changes and FX stage in Preview
-until Go. Both room monitors draw ring output around each moving-head dot,
+until Go. The room monitor draws the selected ring output around each moving-head dot,
 including individual section colours, dimmer/colour FX and independent ring
 strobe (using the existing display blink-rate cap). Dark sections retain a dim
 outline. The layout is schematic, not physical section orientation.
@@ -444,11 +450,10 @@ and physical section order with the club checklist before relying on hardware.
   Stop a sequence before changing its referenced destination coordinates/zone geometry
   or room dimensions (including while paused or holding its final state). Unrelated
   geometry, display names and runtime safety permissions remain editable.
-- Preview can run an animated sequence independently of live playback. Compare Live
-  on the left with Preview on the right; Go adopts the current preview phase.
-  Outside preview mode its room and neutral fixture markers remain visible without
-  live output. Both monitors sit in the controller's right pane, which scrolls when
-  needed. Gray haze bubbles grow as they travel and fade away: fan controls speed
+- Preview can run an animated sequence independently of live playback. The monitor
+  switches automatically to Preview; Go adopts the current preview phase and returns
+  the monitor to Live. The controller's right pane scrolls when needed. Gray haze
+  bubbles fade away: fan controls speed
   (zero pauses travel), pump controls brightness (100% is brightest). This illustrates
   commanded haze, not measured room fog; reduced-motion settings pause bubble travel.
 - The target/zone menu always opens in **Aim** mode: zone presses deliberately aim
@@ -474,7 +479,7 @@ and physical section order with the club checklist before relying on hardware.
 For concrete club checks and cleanup steps, use [testing.rfc](testing.rfc).
 - Undefined areas are dark. Static selected targets are exceptions, but not their travel paths or movement FX around forbidden targets. Group and individual strips retain independent settings. Missing calibration/geometry keeps heads dark; use the explicit setup override only for supervised calibration, then disable it.
 - With multiple included zones and no selected static target, current-aim Move FX cycle through all included zones: a complete pattern in each rectangle, then a short dark move to the next. Size scales the pattern inside each zone; Rate is beats or seconds per pattern and transfer takes another quarter-pattern duration. The last illuminated zone pad is only the base aim, not a restriction on the tour. Named Target Tours instead use their configured Travel/Hold durations. Stopping FX restores the current underlying base aim. Preview uses its staged zone set until Go.
-- The wider right pane puts PREVIEW/GO and the map above two tempo rows: BEAT/TAP/QUANTIZE, then Tempo/BPM. Beam triangles are illustrative top-view projections of commanded geometry, not physical measurements. Fixture/group names can be edited without changing IDs.
+- The wider right pane puts PREVIEW/GO and the monitor above two tempo rows: BEAT/TAP/QUANTIZE, then Tempo/BPM. Beam projections are illustrative commanded geometry, not physical measurements. Fixture/group names can be edited without changing IDs.
 
 The Xone:K2 tab shows the Xone:K2 as it is assigned: column titles (Master, LED bar 1, Moving heads, DJ spots), what every knob, button and fader does, live values and the button LED colours. You can operate everything with the mouse: drag knobs and faders up/down (or scroll), hold buttons. The on-screen controller and the real K2 do exactly the same thing. **ASSIGN CONTROLS** → tap a control → choose action and fixtures/scene → Save. The MIDI channel used by the page is `midi.channel` in `config/app.json` (default 15). The full first assignment is listed in `project.md` (Milestone 7 section).
 

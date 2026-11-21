@@ -92,6 +92,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid #333; }
 .coords { display: grid; gap: 8px; }
 .coord-row, .coords { grid-template-columns: 1fr 90px 90px 90px 44px; }
+.room-coords, .room-coords .coord-row { grid-template-columns: 1fr 90px 90px 90px 85px 44px; }
 .add-target { display: flex; gap: 8px; margin: 8px 0; max-width: 480px; }
 .add-target button { white-space: nowrap; }
 .zone-list { display: flex; flex-direction: column; gap: 8px; }
@@ -338,6 +339,40 @@ button:disabled { opacity: 0.4; cursor: default; }
 .show-library .scene-recall { display: flex; flex-direction: column; gap: 5px; }
 .scope-badges { font-size: 0.7rem; color: #93c5fd; }
 .room-monitors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.room3d-wrap { position: relative; }
+.room3d { display: block; width: 100%; height: 260px; background: radial-gradient(ellipse at center, #172330, #090d13); border-radius: 8px; cursor: grab; touch-action: none; }
+.room3d-monitor.compact .room3d { height: 180px; }
+.monitor-enlarged .room3d { height: min(55vh, 550px); }
+.room3d:active { cursor: grabbing; }
+.room3d-floor { fill: #1b2b35; stroke: #718b99; stroke-width: 1; }
+.room3d-ceiling { fill: none; stroke: #536978; stroke-width: 0.7; stroke-dasharray: 4 3; }
+.room3d-edge { stroke: #536978; stroke-width: 0.7; stroke-dasharray: 4 3; }
+.room3d-object { fill: #8db4c4; fill-opacity: 0.13; stroke: #aacbd7; stroke-opacity: 0.75; stroke-width: 0.8; }
+.room3d-label, .room3d-caption { fill: #e4edf3; paint-order: stroke; stroke: #101821; stroke-width: 2px; stroke-linejoin: round; }
+.room3d-label { font-size: 11px; }
+.room3d-caption { fill: #a7bac7; font-size: 7px; }
+.room3d-haze { fill: #b6bbc3; fill-opacity: 0.3; pointer-events: none; }
+.room3d-haze circle { animation: room3d-haze-drift var(--haze-duration) linear infinite; animation-delay: var(--haze-delay); animation-play-state: var(--haze-play-state); }
+@keyframes room3d-haze-drift {
+  0% { transform: translate(0, 0) scale(0.15); opacity: 0; }
+  10% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--haze-dx), var(--haze-dy)) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .room3d-haze circle { animation-play-state: paused; } }
+.room3d-test-beam { stroke-dasharray: 3 2; }
+.room3d-camera-controls { position: absolute; bottom: 5px; right: 5px; display: flex; gap: 4px; }
+.room3d-camera-controls .map-edit { margin: 0; }
+.room3d-editor { display: grid; gap: 8px; padding: 8px; border: 1px solid #536978; border-radius: 6px; }
+.room3d-editor p { margin: 0; }
+.room3d-tools { display: flex; gap: 6px; }
+.room3d-tools .active { border-color: #ffcb63; color: #ffcb63; }
+.room3d-plan { width: 100%; height: 150px; cursor: crosshair; touch-action: none; }
+.room3d-fields { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; border: 1px solid #536978; }
+.room3d-fields label { display: flex; align-items: center; gap: 3px; }
+.room3d-fields input { width: 64px; }
+.room3d-missing { display: flex; flex-wrap: wrap; gap: 4px 8px; color: #b7c3ca; font-size: 11px; }
+.room3d-missing i { display: inline-block; width: 8px; height: 8px; border: 1px solid #8797a0; border-radius: 50%; margin-right: 3px; }
 .room-monitors .room-map { min-width: 0; }
 .room-monitors .map-dot { transition: fill 150ms linear; }
 
@@ -416,7 +451,7 @@ main.previewing { outline: 3px solid #f59e0b; outline-offset: -3px; }
 .apc-assign-buttons { display: flex; gap: 6px; }
 
 .apc-context { min-height: 1.6em; padding: 3px 8px; border-left: 4px solid #5b8def; background: #1c1c24; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.monitor-enlarged { background: #14141a; border: 1px solid #444; border-radius: 10px; padding: 12px; width: min(80vw, 900px); display: grid; gap: 8px; }
+.monitor-enlarged { background: #14141a; border: 1px solid #444; border-radius: 10px; padding: 12px; width: min(80vw, 900px); max-height: 90vh; overflow: auto; display: grid; gap: 8px; }
 .map-zoom + .map-edit { margin-left: 0; }
 .apc-shift-btn { grid-column: 2; }
 .apc-show-transport .pad { font-size: 1rem; letter-spacing: 0; }
