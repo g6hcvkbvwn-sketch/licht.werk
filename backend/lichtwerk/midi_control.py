@@ -39,13 +39,15 @@ HOLD_ACTIONS = {"flash": ("intensity", 1.0), "strobe_hold": ("strobe", 1.0)}
 
 @dataclass(frozen=True)
 class MidiEvent:
-    kind: str  # "note" (button press) or "cc" (fader/pot/encoder)
+    kind: str  # "note", "cc" or "pitch" (14-bit fader)
     channel: int  # 1-16
     number: int
-    value: int  # CC value, or note velocity (0 = release)
+    value: int  # CC/note value, or unsigned 14-bit pitch value
 
     @property
     def key(self) -> MidiKey:
+        if self.kind != "note" and self.kind != "cc":
+            raise ValueError(f"Only note and CC events have mapping keys, got '{self.kind}'.")
         return MidiKey(kind=self.kind, channel=self.channel, number=self.number)  # type: ignore[arg-type]
 
 

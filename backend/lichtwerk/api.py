@@ -44,6 +44,9 @@ from .xone_k2 import is_relative_cc
 from .controller_api import build_router as build_controller_router
 from .midi_feedback import LedFeedback
 from .midi_mapping import MidiMappingStore
+from .x_touch_control import XTouchControl
+from .x_touch_feedback import XTouchFeedback
+from .x_touch_api import build_router as build_x_touch_router
 from .network_settings import NetworkSettings, NetworkStore
 from .output import DmxOutput, GatedDmxOutput, OlaHttpDmxOutput, OutputError, SimulatedDmxOutput
 from .patch import Patch, load_patch
@@ -291,6 +294,9 @@ def create_app(
     midi_input: Optional[MidiInput] = None
     apc40_input: Optional[MidiInput] = None
     apc40_feedback: Optional[Apc40Feedback] = None
+    x_touch_input: Optional[MidiInput] = None
+    x_touch_control: Optional[XTouchControl] = None
+    x_touch_feedback: Optional[XTouchFeedback] = None
     if settings.midi is not None and settings.midi.enabled:
         ports = midi_ports or MidoPorts()
         midi_input = MidiInput(ports, midi_control, settings.midi.device)
@@ -311,14 +317,41 @@ def create_app(
             apc40_control.leds, apc40_input.send_note, apc40_input.send_cc,
             apc40_input.connection_id,
         )
+        x_touch_control = XTouchControl(
+            apc40_control, mode=settings.midi.x_touch_mode, modifiers=modifiers
+        )
+
+        def x_touch_connected() -> None:
+            assert x_touch_control is not None and x_touch_feedback is not None
+            x_touch_control.connected()
+            x_touch_feedback.invalidate()
+
+        x_touch_input = MidiInput(
+            ports, x_touch_control, settings.midi.x_touch_device,
+            on_connect=x_touch_connected,
+        )
+        x_touch_feedback = XTouchFeedback(
+            x_touch_control.feedback,
+            x_touch_input.send_note,
+            x_touch_input.send_cc,
+            x_touch_input.send_sysex,
+            x_touch_input.send_pitchwheel,
+            x_touch_input.send_aftertouch,
+            x_touch_input.connection_id,
+        )
 
     def midi_status() -> dict:
-        assert midi_input is not None and apc40_input is not None
+        assert midi_input is not None and apc40_input is not None and x_touch_input is not None
         apc40 = apc40_input.status()
+        x_touch = x_touch_input.status()
         return {
             **midi_input.status(),
             "apc40_alternate_mode": [apc40["connected_device"]] if apc40["connected"] else [],
             "apc40_error": apc40["last_error"],
+            "x_touch_connected": x_touch["connected"],
+            "x_touch_device": x_touch["connected_device"],
+            "x_touch_error": x_touch["last_error"],
+            "x_touch_mode": settings.midi.x_touch_mode,
         }
 
     def controller_status() -> dict:
@@ -361,17 +394,25 @@ def create_app(
             midi_input.start()
         if apc40_input is not None:
             apc40_input.start()
+        if x_touch_input is not None:
+            x_touch_input.start()
         if led_feedback is not None:
             led_feedback.start()
         if apc40_feedback is not None:
             apc40_feedback.start()
+        if x_touch_feedback is not None:
+            x_touch_feedback.start()
         yield
+        if x_touch_feedback is not None:
+            x_touch_feedback.stop()
         if apc40_feedback is not None:
             apc40_feedback.stop()
         if led_feedback is not None:
             led_feedback.stop()
         if apc40_input is not None:
             apc40_input.stop()
+        if x_touch_input is not None:
+            x_touch_input.stop()
         if midi_input is not None:
             midi_input.stop()
         runner.stop()
@@ -392,6 +433,7 @@ def create_app(
     app.state.scene_service = scenes
     app.state.sequence_service = sequences
     app.include_router(build_router(controller, scenes))
+    app.include_router(build_x_touch_router(x_touch_control))
     app.include_router(build_show_router(scenes, sequences, apc40_control.quantizer, modifiers))
     app.include_router(ola_runtime.build_router())
     app.include_router(build_rig_router(positions, rig_store, controller))

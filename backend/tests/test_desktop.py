@@ -7,13 +7,16 @@ from lichtwerk.ola_runtime import find_olad, seed_ola_config
 
 def test_desktop_build_includes_dynamically_loaded_midi_backend():
     script = Path(__file__).resolve().parents[2] / "packaging" / "build_app.sh"
-    arguments = shlex.split(script.read_text().replace("\\\n", ""))
+    content = script.read_text()
+    arguments = shlex.split(content.replace("\\\n", ""))
     hidden_imports = [
         arguments[index + 1]
         for index, argument in enumerate(arguments[:-1])
         if argument == "--hidden-import"
     ]
     assert "mido.backends.rtmidi" in hidden_imports
+    assert "CFBundleShortVersionString" in content
+    assert "CFBundleVersion" in content
 
 
 def test_seed_config_copies_missing_files_but_keeps_user_edits(tmp_path):

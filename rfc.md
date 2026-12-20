@@ -2,9 +2,9 @@
 
 ## Proposal: single 3D live / preview monitor
 
-**Status:** implemented in the web app; Safari testing and a later club
-comparison are pending. The limited 3D monitor is in scope in
-[project.md](project.md#7-user-interface). No desktop build has been made.
+**Status:** implemented in the web app and packaged in v1.3; a club comparison
+is pending. The limited 3D monitor is in scope in
+[project.md](project.md#7-user-interface).
 
 ### Goal and interaction
 
@@ -15,8 +15,8 @@ comparison are pending. The limited 3D monitor is in scope in
   display must not itself start Preview, press GO, change lighting state or send DMX.
 - Show fixture colours and brightness, moving-head beams and surface hits, ring
   sections, strobe, haze and current effects in the selected context, using the
-  existing rendered output. Keep fixture names, true output percentages, safety
-  warnings, enlarged view and unplaced-fixture information legible.
+  existing rendered output. Keep fixture names, safety warnings, enlarged view
+  and unplaced-fixture information legible; intensity percentages are not shown.
 - Show the entire room from outside, with an unobstructed view into it. Use a
   camera looking at the room centre, with 360° horizontal orbit, elevation,
   zoom and a reset button. Keep controls usable in the controller's narrow pane

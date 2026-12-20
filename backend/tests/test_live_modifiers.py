@@ -382,5 +382,19 @@ def test_modifier_http_validation_is_atomic_and_reset_keeps_exclusions():
     reset = client.put("/api/show/modifiers", json={"speed": 1, "tint": None, "excluded_strips": [1]}).json()
     assert reset["modifiers"]["excluded_strips"] == [1]
     assert reset["modifiers"]["tint"] is None
+
+
+def test_modifier_reset_preserves_tint_exclusions():
+    show = ShowRig()
+    controls = modifiers(show)
+    controls.set(ModifierSettings(
+        speed=4, sequence_speed=0.25, tint="#ff0000", excluded_strips=[1]
+    ))
+    controls.reset()
+    state = controls.state()
+    assert state["speed"] == 1.0
+    assert state["sequence_speed"] == 1.0
+    assert state["tint"] is None
+    assert state["excluded_strips"] == [1]
     assert controls.state()["speed"] == 1
     assert controls.state()["sequence_speed"] == 1

@@ -489,6 +489,11 @@ If `pip install` of `python-rtmidi` fails on macOS with a linker error, build wi
 
 Build: `./packaging/build_app.sh` creates `dist-app/LichtWerk.app` and `dist-app/LichtWerk-macOS-arm64.zip` (Apple Silicon, unsigned). The icon comes from `frontend/public/lichtwerk-logo.png`.
 
+The release paths stay the same for every version so a Dock shortcut or other
+launcher can keep pointing to `dist-app/LichtWerk.app`. Do not create
+version-specific app folders. The build replaces the current app bundle and
+archive; keep a GitHub release download when an older version must be retained.
+
 Install: unzip, drag `LichtWerk.app` into Applications (or the Dock). First launch on another Mac: right-click the app, choose Open, then Open again (the app is unsigned).
 
 - Settings, scenes, sequences, room and pad layout live in `~/Library/Application Support/LichtWerk/config/`; logs in `.../logs/`. On first start the app copies its built-in defaults there; existing files are never overwritten, so app updates keep your settings. Delete that folder to reset.

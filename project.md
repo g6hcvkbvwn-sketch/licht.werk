@@ -34,6 +34,7 @@ This file is the source of truth for **what** LichtWerk does and **how it is bui
 | 11 | Zones (include/exclude) and collapsible assign pane | Done; zones active since calibration |
 | 12 | AKAI APC40 MKII support | Done in simulation; APC40 connection and Alternate mode confirmed, full check at the club |
 | 13 | Preview mode and 2D map | Done in simulation; LEDs to check at the club |
+| 14 | Behringer X-Touch hardware control | In progress; physical mapping check required |
 | 8 | MVP commissioning at the club | Done (27 Oct 2026); K2 hardware check and strobe-rate measurements open (section 10) |
 | 9 | OSC / Resolume (optional) | Later |
 | 10 | Effects (chase, colour, movement, BPM) | Done in simulation; hardware test at the club open (section 10) |
@@ -94,6 +95,7 @@ Modes and addresses must be set on the fixtures' displays at the club. Manuals a
 |---|---|
 | Allen & Heath Xone:K2 | MIDI channel 15, **Latching Layers OFF** (needed for amber/green LEDs). Manual `docs/manuals/manual-xone-k2.pdf`. |
 | AKAI APC40 MKII | Port name `APC40 mkII` (seen on the Mac). Protocol in `docs/manuals/communication_protocol_akai_apc40_mkii.pdf`. |
+| Behringer X-Touch | Main USB port `X-Touch INT` (seen on the Mac). Protocol in `docs/manuals/manual-MIDI-behringer-x-touch.pdf`. |
 
 ## 4. Architecture
 
@@ -156,7 +158,7 @@ Main backend modules: `fixtures.py`/`patch.py` (definitions and patch), `fixture
 
 **Approved Fusion Orbit ring workflow (30 October 2026):**
 - The six RGB ring sections in verified 37ch mode are independently controllable logical emitters, not additional patched fixtures or controller tracks. Existing uniform ring colours remain compatible. The 16ch mode remains uniform-only. Native colour/program macros remain disabled; the assumed program-off value still requires club verification.
-- A/B becomes RING on compatible APC40 strips. It selects a non-destructive beam/ring editing context per strip, including group/single operation; toggling does not change output or stop FX. Track fader and FLASH remain beam-only.
+- A/B becomes RING on compatible APC40 strips. It selects a non-destructive beam/ring editing context per strip, including group/single operation; toggling does not change output or stop FX. Track fader remains beam-only on APC40; FLASH affects the selected component only (beam or ring).
 - In ring context the top knob controls shared ring intensity, restoring its independent remembered value and LED indication when switching back and forth with beam saturation. STROBE addresses the ring only; CUE rate remains shared.
 - Ring COLOR offers ALL or an individual section before a compact colour palette. Default is ALL. Colour selection never changes intensity. Physical section numbering/orientation must be verified, not assumed.
 - Dimmer/Colour FX operate on ordered ring sections (head 1 sections 1-6, then head 2 sections 1-6 by default), with independent beam/ring family ownership and five persistent slots per context/strip. Segment dimming scales RGB under the shared ring-intensity ceiling. Move remains fixture-level. STOP FX stops the selected ring context or existing beam context without cross-stopping.
@@ -356,6 +358,145 @@ The on-screen 2x2 strip buttons are numbered / A/B on the top row and STROBE / F
 - For 1 s after the APC40 connects, its fader/knob positions are only remembered, not applied. Afterwards the track, haze pump and master faders remain in pickup until caught, so connecting or moving an unmatched fader does not make the output jump.
 
 **Implemented in:** `backend/lichtwerk/apc40.py` (protocol numbers, palette), `apc40_control.py` (fixed logic), `apc40_feedback.py` (LEDs), `apc40_pads.py` (scene pads), `apc40_api.py` (`/api/apc40`), `frontend/src/Apc40View.tsx` (on-screen APC40).
+
+### 6.4 Behringer X-Touch
+
+The X-Touch adds motorized physical control without becoming another lighting
+engine. Its input is translated into the existing APC40 strip commands, so
+group/single modes, colour selection, FX ownership, holds and scene behaviour
+remain shared. The connected unit uses Ctrl emulation over USB; select it in
+the X-Touch setup menu with USB and set `midi.x_touch_mode` to `midi` in
+`config/app.json`. The adapter also retains `mc` compatibility for older MC
+setups.
+
+| X-Touch control | Function |
+|---|---|
+| Channel fader 1–8 | Same logical level as APC tracks 1–8 |
+| Master fader | Master intensity |
+| REC | Open/close that strip's colour picker on the APC40/Launchpad page |
+| SOLO | Strobe on/off |
+| MUTE | FLASH while held |
+| SELECT | Group/single switch |
+| Encoder press | Select this strip for FX knob editing; repeated selection stays selected |
+| Encoder assign TRACK | Selects the Track encoder page (currently the only page) |
+| Channel encoders 1–7 | Saturation for the corresponding active strip |
+| Channel encoder 8 | Hazer fan |
+| Encoder ring | Active strips show current Track value; standby strips remain dark |
+| OPTION + head SELECT | Insert that head/group ring channel immediately to its right |
+| Ring channel SELECT | Close that ring channel |
+| OPTION | Close all ring channels |
+| CHANNEL left/right | Scroll the virtual Track-page bank; endpoint buttons stay dark |
+| Ring channel fader / SOLO / MUTE / REC | Ring intensity / ring strobe / ring FLASH / ring colour |
+
+In Ctrl mode encoder-rings use the same CC values as absolute encoder input.
+X-Touch cannot represent an individually dark standby ring in this mode (value
+0 is the minimum/first LED). The adapter sends minimum feedback once, not
+continuously, and uses soft pickup so feedback reports cannot overwrite stored
+saturation/fan set points. A fully dark standby ring requires the later
+Xctl/network mode.
+
+When a ring channel is open, the Track page becomes a virtual bank. Fixture
+state and effect ownership remain unchanged; the insertion is only a controller
+view. Beam and ring FLASH use independent render-time holds. The X-Touch jog
+wheel only sends CC 88 in Ctrl mode; its illumination is not host-addressable,
+so no strobe pulse can be displayed on the wheel itself over the current MIDI
+interface. OPTION is steadily
+lit when available, solid while held, and flashes while one or more ring
+channels are open.
+| FLIP | Global blackout |
+| Transport STOP | Stop FX for the selected strip |
+| RECORD / PLAY | Start Preview / Go to live |
+| Cursor buttons | Orbit/elevate the 3D room monitor |
+| ZOOM + jog wheel | Arm monitor zoom, then zoom in/out with wheel detents |
+| SMPTE/BEATS + jog wheel | Arm BPM mode, then adjust BPM ±0.1 |
+| Jog wheel | Adjust strobe rate ±0.5 Hz when neither ZOOM nor BPM mode is active |
+| CONTROL + head SELECT | Enter pan/tilt mode for that group/single head |
+| CONTROL again | Leave pan/tilt mode |
+| Cursor left/right | Nudge pan; up/down nudge tilt; hold repeats |
+| Jog wheel in pan/tilt mode | Adjust the last-used axis (pan or tilt) |
+| DISPLAY | Tap tempo and reset the beat grid to 1.1 |
+| GLOBAL VIEW | Quantize on/off (enabled by default) |
+| Channel meter 1–8 | Effective rendered intensity, including FX/holds but excluding static-only motor behaviour |
+| Scribble strip | Fixture/group name; lower line shows ACTIVE/STANDBY |
+
+PAN/SURROUND selects the FX page. The selected running strip's parameters
+are packed left-to-right across the faders; RATE displays values such as
+`4 beats/cycle` with marquee scrolling. EQ selects the Live page with FX speed,
+sequence speed and tint RGB. On FX/Live pages REC/SOLO/MUTE/SELECT are disabled
+except that REC on tint R/G/B opens the APC40/Launchpad colour palette. While
+this tint picker is open, the software controller view shows only the palette,
+not the Look pad names; closing it restores the previous Looks or Sequences view.
+Moving a FX/Live fader resets its value marquee to the left so the changed
+value is immediately readable. CANCEL resets FX speed, sequence speed and tint
+to defaults, and is illuminated while the Live page is active.
+
+The segment display shows BPM as a three-digit BARS value plus the decimal
+digit in BEATS; the rightmost BARS digit carries the decimal point. SUBDIVISION
+shows the 1–8 bar counter and TICKS shows the 1–4 beat counter. DISPLAY is the
+TAP control. Its physical button LED is not feedback-capable in Ctrl mode, so
+the BPM decimal point flashes on the tempo grid instead. One or two X-Touch taps reset 1.1
+without changing BPM; the third and later taps average the timing. Tempo wheel
+mode adjustment is 0.1 BPM per detent. Strobe is the default jog-wheel mode
+when neither ZOOM nor BPM mode is active.
+
+Cursor LEDs stay illuminated. Holding a cursor repeats camera movement after a
+short delay, about eight steps per second. PLAY is steady in LIVE, flashes while
+Preview is active, and performs Go when pressed. RECORD starts Preview and stays
+lit steadily while Preview is active.
+
+Pan/tilt mode uses the configured positioning service: named/include-zone
+heads move their logical spot inside the assigned area; otherwise the guarded
+pan/tilt state is changed. CONTROL is steadily lit as an available command while
+the mode is off, and blinks on the current beat with the selected head SELECT
+and all four cursor buttons while the mode is on. ZOOM/BPM wheel modes are
+unavailable. Selecting another head switches the active target; pressing the
+selected blinking SELECT exits the mode.
+
+Sequence progress uses `01-03` in BARS/BEATS: current step in two digits,
+hyphen, then total steps. On the Track page, ACTIVE is replaced by `FX`,
+`SEQU`, or `LOOK` for participating channels, with precedence FX > SEQU > LOOK.
+
+Transport remains on the X-Touch rather than the future Launchpad side row:
+Preview, Go, STOP FX and blackout are global/page-independent controls. The
+Launchpad side row is better reserved for scene/sequence selection, context and
+routing.
+
+Motor feedback always follows logical/static values. Fader automation caused
+by FX, holds or active fades does not move the motors. Static scene values are
+reflected as soon as they become current. The meters are intentionally fed
+from rendered live output, so they may move during FX without moving the
+faders. Fader messages are accepted only while the fader is touched, avoiding
+motor feedback being mistaken for operator input.
+
+Meter feedback uses the brightest rendered fixture on a group strip and applies
+master intensity. In both modes, exact 0% is dark and the frontend's 1% lights
+the first LED. In MC mode, the X-Touch accepts a cumulative eight-segment level;
+hardware full scale is value 14 and lights all eight segments. In Ctrl mode, the
+hardware treats each meter value as one peak-position segment (16–127), so 1%
+shows the first segment and 100% shows the red peak segment rather than a
+steady cumulative bar.
+Value 15 is reserved/invalid. The X-Touch has
+eight channel meters; its ninth/master fader has no separate meter.
+
+In MC emulation, scribble feedback uses the standard Mackie Control two-line
+text display. The upper line is the fixture/group name and the lower line is
+ACTIVE or STANDBY. MC mode does not expose the X-Touch's RGB scribble
+background command. Long upper-line names use a Knight Rider-style
+left-to-right/right-to-left marquee so every character remains readable within
+the seven-character width.
+
+The current Ctrl emulation uses the coloured scribble protocol. Active moving
+head channels share blue, active DJ-spot channels share magenta, standalone
+Washlight is yellow, Hazer is cyan, and inactive members are neutral
+white/default. Switching a family between group and single mode updates all
+three related displays.
+
+Ctrl mode was physically verified with absolute fader CC 70–78, touch notes
+110–118, meter CC 90–97, and channel 1 REC/SOLO/MUTE/SELECT notes 8/16/24/32.
+MC mode uses 14-bit pitch-wheel faders on channels 1–9, touch notes 104–112,
+channel-pressure meters, and channel 1 REC/SOLO/MUTE/SELECT notes 0/8/16/24.
+No real DMX is sent by automated tests. Implementation: `x_touch.py`,
+`x_touch_control.py` and `x_touch_feedback.py`.
 
 ## 7. User interface
 

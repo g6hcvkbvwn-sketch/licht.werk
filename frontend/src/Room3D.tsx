@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties,
   type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from "react";
-import type { MapFixture, Point, RoomMapState } from "./api";
+import { getXTouchCamera, type MapFixture, type Point, type RoomMapState } from "./api";
 import { boostedLevel, shortName } from "./monitorDisplay";
 import { DEFAULT_CAMERA, hazeEndpoint, projectRoomPoint, type Camera } from "./roomProjection";
 import { objectHit, roomObjects, zoneBox, type RoomObject } from "./roomObjects";
@@ -33,6 +33,50 @@ export default function Room3D({ state, draft, showObjects = true }: {
   const zoomBy = (factor: number) => setCamera(value => ({
     ...value, zoom: Math.min(3, Math.max(0.5, value.zoom * factor)),
   }));
+  const lastCameraCommand = useRef<number | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    const load = async () => {
+      try {
+        const result = await getXTouchCamera(lastCameraCommand.current);
+        if (stopped) return;
+        if (lastCameraCommand.current !== null) {
+          for (const command of result.commands) {
+            setCamera(current => {
+              switch (command.action) {
+                case "left": return { ...current, angle: current.angle - 0.08 * command.steps };
+                case "right": return { ...current, angle: current.angle + 0.08 * command.steps };
+                case "up": return {
+                  ...current,
+                  elevation: Math.min(1.45, current.elevation + 0.06 * command.steps),
+                };
+                case "down": return {
+                  ...current,
+                  elevation: Math.max(0.2, current.elevation - 0.06 * command.steps),
+                };
+                case "zoom": return {
+                  ...current,
+                  zoom: Math.min(
+                    3,
+                    Math.max(0.5, current.zoom * Math.pow(1.12, command.steps)),
+                  ),
+                };
+              }
+            });
+          }
+        }
+        lastCameraCommand.current = result.latest;
+      } catch {
+        // Camera hardware is optional; mouse and touch controls remain available.
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 100);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [setCamera]);
   useEffect(() => {
     const element = svg.current;
     if (!element) return;

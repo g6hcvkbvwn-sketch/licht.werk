@@ -143,12 +143,14 @@ def test_mapping_file_with_unknown_target_is_reported(tmp_path) -> None:
         MidiMappingStore.load(path, make_patch())
 
 
-def test_to_event_translates_only_note_and_cc() -> None:
+def test_to_event_translates_note_cc_and_14_bit_pitch() -> None:
     mido = pytest.importorskip("mido")
     assert to_event(mido.Message("control_change", channel=14, control=16, value=5)) == MidiEvent("cc", 15, 16, 5)
     assert to_event(mido.Message("note_on", channel=14, note=36, velocity=90)) == MidiEvent("note", 15, 36, 90)
     assert to_event(mido.Message("note_off", channel=14, note=36)) == MidiEvent("note", 15, 36, 0)
-    assert to_event(mido.Message("pitchwheel", channel=0, pitch=0)) is None
+    assert to_event(mido.Message("pitchwheel", channel=0, pitch=1234)) == MidiEvent(
+        "pitch", 1, 0, 9426
+    )
     assert to_event(mido.Message("clock")) is None
 
 

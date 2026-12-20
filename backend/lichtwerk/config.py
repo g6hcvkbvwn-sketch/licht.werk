@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 from typing import Literal, Optional
-
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +44,9 @@ class MidiConfig(BaseModel):
     channel: StrictInt = Field(default=15, ge=1, le=16)
     # Case-insensitive part of the AKAI APC40 MKII device name (fixed logic, see apc40.py).
     apc40_device: str = Field(default="APC40 mkII", min_length=1)
+    # USB MIDI port created by the main X-Touch in Behringer MIDI mode.
+    x_touch_device: str = Field(default="X-Touch INT", min_length=1)
+    x_touch_mode: Literal["mc", "midi"] = "mc"
 
 
 class AppConfig(BaseModel):

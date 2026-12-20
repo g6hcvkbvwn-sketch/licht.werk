@@ -7,6 +7,7 @@ from lichtwerk import apc40 as hw
 from lichtwerk.api import create_app
 from lichtwerk.config import AppConfig
 from lichtwerk.effects import EffectType
+from lichtwerk.midi_control import MidiEvent
 from test_apc40 import DEFAULT_FIXTURES_DIR, Rig, build_patch, club_patch, load_fixture_library
 from test_zones import make_rig
 
@@ -34,6 +35,19 @@ def test_ring_switch_restores_independent_knob_values_without_output_changes():
     assert not rig.apc.ring_selected(1)
 
 
+def test_component_colour_picker_toggles_closed_without_closing_ring_context():
+    rig = Rig()
+    rig.apc.open_component_colour(2, ring=True)
+    assert rig.apc.selected() == 2 and rig.apc.ring_selected(2)
+    rig.apc.open_component_colour(2, ring=True)
+    assert rig.apc.selected() is None and rig.apc.ring_selected(2)
+
+    rig.apc.open_component_colour(2, ring=False)
+    assert rig.apc.selected() == 2 and not rig.apc.ring_selected(2)
+    rig.apc.open_component_colour(2, ring=False)
+    assert rig.apc.selected() is None and not rig.apc.ring_selected(2)
+
+
 def test_ring_all_and_individual_colour_pads_strobe_and_flash():
     rig = Rig()
     rig.press(hw.NOTE_CROSSFADER_AB, channel=2)
@@ -52,8 +66,13 @@ def test_ring_all_and_individual_colour_pads_strobe_and_flash():
     assert rig.state("moving-head-1")["ring_strobe"] > 0
     assert rig.state("moving-head-1")["strobe"] == 0
     base = rig.state("moving-head-1")
-    rig.press(hw.NOTE_RECORD_ARM, channel=2)
+    beam_output = rig.controller.output_state("moving-head-1")["intensity"]
+    rig.apc.handle(MidiEvent("note", 2, hw.NOTE_RECORD_ARM, 127))
     assert rig.state("moving-head-1") == base
+    ring_output = rig.controller.output_state("moving-head-1")
+    assert ring_output["ring_intensity"] == 1.0
+    assert ring_output["intensity"] == beam_output
+    rig.apc.handle(MidiEvent("note", 2, hw.NOTE_RECORD_ARM, 0))
     rig.fader(2, 64)
     assert rig.state("moving-head-1")["intensity"] == pytest.approx(64 / 127)
     assert rig.state("moving-head-1")["ring_intensity"] == 0

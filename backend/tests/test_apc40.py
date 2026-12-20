@@ -99,7 +99,7 @@ def test_introduction_message_and_mido_framing() -> None:
 
     from lichtwerk.midi_adapter import MidoOutput
 
-    assert hw.introduction() == [0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 0x01, 0x02, 0x00]
+    assert hw.introduction() == [0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 0x01, 0x04, 0x00]
     with pytest.raises(ValueError):
         hw.introduction(0x10)
 
@@ -113,7 +113,7 @@ def test_introduction_message_and_mido_framing() -> None:
     out = MidoOutput(port, mido)
     out.send_sysex(hw.introduction())
     out.send_cc(1, 0x10, 64)
-    assert port.sent[0].bytes() == [0xF0, 0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 1, 2, 0, 0xF7]
+    assert port.sent[0].bytes() == [0xF0, 0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 1, 4, 0, 0xF7]
     assert port.sent[1].bytes() == [0xB0, 0x10, 64]
 
 
@@ -591,3 +591,24 @@ def test_api_view_events_and_pad_assignment(client, tmp_path) -> None:
 
     view = client.delete("/api/apc40/pads/0").json()
     assert client.get("/api/apc40").json()["pads"][0]["scene"] is None
+
+
+def test_live_colour_picker_hides_look_names_until_closed() -> None:
+    rig = Rig()
+    rig.pads.assign(PadAssignment(pad=0, scene="red", colour="green"))
+    rig.apc.open_live_colour_picker(lambda _pad: None)
+    app = FastAPI()
+    app.include_router(build_router(rig.apc, rig.service, lambda: {"connected": False}))
+
+    with TestClient(app) as client:
+        picker = client.get("/api/apc40").json()
+        assert picker["pad_mode"] == "live_colours"
+        assert picker["pads"][0]["kind"] == "fixture_colour"
+        assert picker["pads"][0]["scene"] is None
+        assert picker["pads"][0]["label"] is None
+
+        rig.apc.open_live_colour_picker(None)
+        restored = client.get("/api/apc40").json()
+        assert restored["pad_mode"] == "scenes"
+        assert restored["pads"][0]["scene"] == "red"
+        assert restored["pads"][0]["label"] == "Red"

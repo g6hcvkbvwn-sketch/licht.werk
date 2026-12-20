@@ -83,6 +83,15 @@ def test_tap_tempo_averages_taps_resyncs_and_resets_after_a_pause() -> None:
     assert tempo.tap() == pytest.approx(100.0)
 
 
+def test_tempo_grid_can_reset_without_changing_bpm() -> None:
+    clock = FakeClock()
+    tempo = TempoClock(clock, bpm=123.4)
+    clock.now += 5.0
+    assert tempo.beats() > 0
+    assert tempo.reset_grid() == 123.4
+    assert tempo.beats() == 0.0
+
+
 # --- effect maths ------------------------------------------------------------------------------
 
 

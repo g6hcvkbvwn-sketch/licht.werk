@@ -206,6 +206,13 @@ Effects must not permanently modify stored scenes.
 - Keep commits and changes logically focused.
 - Before large structural changes, explain which files will be created, modified, moved, or deleted.
 
+## Desktop App Releases
+
+- Always build the installable desktop app at the stable path `dist-app/LichtWerk.app`.
+- Always create the distributable archive at the stable path `dist-app/LichtWerk-macOS-arm64.zip`.
+- Do not create release-specific app or archive folders such as `dist-app/v1.4/`; replace the existing stable app bundle and archive so Dock shortcuts continue to point to the same file.
+- Keep the macOS bundle identifier `local.lichtwerk` stable across releases.
+
 ## Documentation
 
 - Keep README.md focused on installation, setup, running, testing, and basic usage.

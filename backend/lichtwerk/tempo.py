@@ -66,6 +66,12 @@ class TempoClock:
             self._rebase(self._clock(), round(self._bpm + delta, 1))
             return self._bpm
 
+    def reset_grid(self) -> float:
+        """Reset the shared musical position to bar 1, beat 1 without changing BPM."""
+        with self._lock:
+            self._rebase(self._clock(), self._bpm, beats=0.0)
+            return self._bpm
+
     def tap(self) -> float:
         """One tap. From the second tap on, the BPM follows the average tap interval."""
         now = self._clock()

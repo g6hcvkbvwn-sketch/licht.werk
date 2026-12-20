@@ -261,10 +261,12 @@ class Apc40Control:
         self._settings = {s.track: StripSettings() for s in strips}
         self._master_fader: Optional[float] = None
         self._master_pickup = False
-        self._held: set[int] = set()  # tracks whose FLASH button is held
+        self._held: set[tuple[int, bool]] = set()  # (track, ring) FLASH holds
         self._strobe_hz = STROBE_DEFAULT_HZ
         self._quiet_until = float("-inf")
         self._last_event: Optional[MidiEvent] = None
+        self._live_colour_picker: Optional[Callable[[int], None]] = None
+        self._live_colour_pad: Optional[int] = None
         self._pickup: set[int] = set()  # tracks whose fader waits to catch the current level
         self._pickup_lock = Lock()
         for strip in strips:
@@ -356,6 +358,9 @@ class Apc40Control:
 
     def master(self) -> float:
         return self._controller.master()
+
+    def blackout_active(self) -> bool:
+        return self._service.blackout_active()
 
     def master_fader(self) -> Optional[float]:
         with self._lock:
@@ -477,6 +482,31 @@ class Apc40Control:
         with self._lock:
             return self._fx_track
 
+    def select_fx_track(self, track: int) -> None:
+        """Select an FX strip without toggling an existing selection."""
+        with self._lock:
+            if track not in self._strips or not self.fixtures(track):
+                raise ValueError("Choose a patched fixture/group strip.")
+            self._selected = None if self.palette_editing() else self._selected
+            self._fx_track = track
+
+    def open_live_colour_picker(self, callback: Optional[Callable[[int], None]]) -> None:
+        with self._lock:
+            self._live_colour_picker = callback
+            self._live_colour_pad = None
+            if callback is not None:
+                self._selected = None
+                self._position_track = None
+                self._fx_open = False
+
+    def live_colour_picker_active(self) -> bool:
+        with self._lock:
+            return self._live_colour_picker is not None
+
+    def live_colour_pad(self) -> Optional[int]:
+        with self._lock:
+            return self._live_colour_pad
+
     def fx_type(self) -> EffectType:
         with self._lock:
             return self._fx_type
@@ -524,6 +554,34 @@ class Apc40Control:
 
     def bpm(self) -> Optional[float]:
         return self._effects.tempo.bpm() if self._effects is not None else None
+
+    def tempo_beats(self) -> Optional[float]:
+        return self._effects.tempo.beats() if self._effects is not None else None
+
+    def set_bpm(self, bpm: float) -> float:
+        if self._effects is None:
+            raise ValueError("Tempo is not available without the effects engine.")
+        return self._effects.tempo.set_bpm(bpm)
+
+    def adjust_bpm(self, delta: float) -> float:
+        if self._effects is None:
+            raise ValueError("Tempo is not available without the effects engine.")
+        return self._effects.tempo.adjust(delta)
+
+    def adjust_strobe_hz(self, delta: float) -> float:
+        self._change_strobe_rate(delta)
+        return self._strobe_hz
+
+    def reset_beat_grid(self) -> float:
+        if self._effects is None:
+            raise ValueError("Tempo is not available without the effects engine.")
+        return self._effects.tempo.reset_grid()
+
+    def quantize_enabled(self) -> bool:
+        return self.quantizer.enabled()
+
+    def set_quantize(self, enabled: bool) -> None:
+        self.quantizer.set_enabled(enabled)
 
     def effect_fixtures(self, track: int, effect_type: EffectType) -> list[ResolvedFixture]:
         """The strip's fixtures that the effect type can act on (none without an engine)."""
@@ -626,9 +684,11 @@ class Apc40Control:
         with self._lock:
             return self._last_event
 
-    def flash_held(self, track: int) -> bool:
+    def flash_held(self, track: int, *, ring: Optional[bool] = None) -> bool:
         with self._lock:
-            return track in self._held
+            if ring is None:
+                return any(key[0] == track for key in self._held)
+            return (track, ring) in self._held
 
     def is_active(self, track: int) -> bool:
         strip = self._strips.get(track)
@@ -696,6 +756,97 @@ class Apc40Control:
         if own is not None or not self.is_active(track):
             return own
         return colour[1]
+
+    def set_track_encoder(self, track: int, level: float) -> None:
+        """Shared absolute Track-page encoder: saturation, or haze fan on track 8."""
+        self._saturation_knob(track, level)
+
+    def active_scene(self) -> Optional[str]:
+        return self._scenes.active_scene()
+
+    def sequence_status(self) -> Optional[dict]:
+        if self._scenes.sequences is None:
+            return None
+        return self._scenes.sequences.status(live=not self.preview_active())
+
+    def running_fx_tracks(self) -> list[int]:
+        return [track for track in range(1, hw.TRACKS + 1) if self.effect_running(track)]
+
+    def track_activity_label(self, track: int) -> str:
+        if self.effect_running(track):
+            return "FX"
+        status = self.sequence_status()
+        scene_id = self._scenes.active_scene()
+        if scene_id is None:
+            return "ACTIVE" if self.is_active(track) else "STANDBY"
+        try:
+            scene = self._scenes.store.get(scene_id)
+            attributes = self._scenes.scene_attributes(scene)
+        except KeyError:
+            attributes = {}
+        participates = any(f.patch.id in attributes for f in self.fixtures(track))
+        if participates and status is not None and status["status"] in ("running", "paused"):
+            return "SEQU"
+        if participates:
+            return "LOOK"
+        return "ACTIVE" if self.is_active(track) else "STANDBY"
+
+    def fx_faders(self, track: Optional[int] = None) -> dict[int, tuple[str, str, Optional[float], str]]:
+        track = self.fx_track() if track is None else track
+        if track is None:
+            return {}
+        running = self.running_effect(track, self._fx_type)
+        if running is None:
+            for page in EFFECT_TYPES:
+                running = self.running_effect(track, page)
+                if running is not None:
+                    break
+        if running is None:
+            return {}
+        page = family(running.kind)
+        result = {}
+        for fader, (_, name) in enumerate(effect_knobs(page, running).items(), 1):
+            if name == "speed":
+                label = "RATE"
+                if running.params.touring:
+                    text = (
+                        f"{running.params.travel:g} beats/travel"
+                        if running.params.timing == "beats"
+                        else f"{running.params.travel:g} sec/travel"
+                    )
+                elif running.params.timing == "seconds":
+                    text = f"{running.params.seconds:g} sec/cycle"
+                else:
+                    text = f"{running.params.beats:g} beats/cycle"
+            elif name == "shape":
+                label = "SHAPE"
+                text = running.params.shape
+            else:
+                label = PARAM_LABELS[name].upper()
+                text = f"{getattr(running.params, name) * 100:.0f}%"
+            result[fader] = (name, label, param_level(running, name), text)
+        return result
+
+    def set_fx_fader(self, track: int, fader: int, level: float) -> None:
+        running = self.running_effect(track, self._fx_type)
+        if running is None:
+            for page in EFFECT_TYPES:
+                running = self.running_effect(track, page)
+                if running is not None:
+                    self._fx_type = page
+                    break
+        if running is None:
+            return
+        names = list(effect_knobs(self._fx_type, running).values())
+        name = names[fader - 1] if 1 <= fader <= len(names) else None
+        if name is None:
+            return
+        if self._effects is None:
+            return
+        self._effects.set_param(
+            effect_owner(track), self._fx_type, name, level,
+            component=self.fx_component(track, self._fx_type),
+        )
 
     def strobe_on(self, track: int) -> bool:
         """Active strips show whether their fixtures strobe; inactive ones their set point."""
@@ -899,7 +1050,10 @@ class Apc40Control:
         if event.number == hw.NOTE_SHIFT:
             self._shift = False
         elif event.number == hw.NOTE_RECORD_ARM:
-            self._flash(event.channel, pressed=False)
+            key = (event.channel, self.ring_selected(event.channel))
+            held = [key] if key in self._held else []
+            for track, ring in held:
+                self._flash(track, pressed=False, ring=ring)
         else:
             pad = hw.note_pad(event.number)
             if pad is not None and not self.quantizer.release(f"accent:{pad}"):
@@ -927,8 +1081,9 @@ class Apc40Control:
         mode = "group" if strip.group else "single"
         if self._modes[strip.family] == mode:
             return
-        for held in [t for t in self._held if self._strips[t].family == strip.family]:
-            self._flash(held, pressed=False)
+        for held_track, held_ring in list(self._held):
+            if self._strips[held_track].family == strip.family:
+                self._flash(held_track, pressed=False, ring=held_ring)
         self._modes[strip.family] = mode
         if self._selected is not None and not self.is_active(self._selected):
             self._selected = None
@@ -1062,24 +1217,141 @@ class Apc40Control:
         if changes:
             self._controller.apply(changes, fade_seconds=0.0)
 
-    def _flash(self, track: int, pressed: bool) -> None:
+    def _flash(self, track: int, pressed: bool, *, ring: Optional[bool] = None) -> None:
         """Full intensity while held: a live render-time hold that never changes any state."""
-        owner = f"apc40:flash:{track}"
+        ring = self.ring_selected(track) if ring is None else ring
+        key = (track, ring)
+        owner = f"apc40:flash:{track}:{'ring' if ring else 'beam'}"
         if not pressed:
-            if track in self._held:
-                self._held.discard(track)
+            if key in self._held:
+                self._held.discard(key)
                 self._controller.release(owner)
             return
-        if track in self._held:
+        if key in self._held:
             return
         fixtures = self.fixtures(track)
         if not fixtures:
             return
-        self._held.add(track)
-        values = {"pump": 1.0, "fan": 1.0} if track == 8 else {"intensity": 1.0}
+        self._held.add(key)
+        values = (
+            {"pump": 1.0, "fan": 1.0}
+            if track == 8
+            else {"ring_intensity": 1.0} if ring else {"intensity": 1.0}
+        )
         self._controller.hold(owner, {f.patch.id: values for f in fixtures})
 
+    def set_component_intensity(self, track: int, level: float, *, ring: bool) -> None:
+        if ring:
+            self._settings[track].ring_intensity = level
+            if not self.is_active(track):
+                return
+            changes = {
+                f.patch.id: {"ring_intensity": level}
+                for f in self.fixtures(track)
+                if "ring_intensity" in f.mode.attributes()
+            }
+        else:
+            self._settings[track].intensity = level
+            if not self.is_active(track):
+                return
+            attribute = "pump" if track == 8 else "intensity"
+            changes = {
+                f.patch.id: {attribute: level}
+                for f in self.fixtures(track)
+                if attribute in f.mode.attributes()
+            }
+        if changes:
+            self._controller.apply(changes, fade_seconds=0.0)
+
+    def component_level(self, track: int, *, ring: bool) -> Optional[float]:
+        if ring:
+            with self._lock:
+                own = self._settings[track].ring_intensity
+            if own is not None or not self.is_active(track):
+                return own
+            return self.level(track, "ring_intensity")
+        return self.fader(track)
+
+    def toggle_component_strobe(self, track: int, *, ring: bool) -> None:
+        attribute = "ring_strobe" if ring else "strobe"
+        fixtures = [f for f in self.fixtures(track) if attribute in f.mode.attributes()]
+        if not fixtures:
+            return
+        if not self.is_active(track):
+            with self._lock:
+                on = not bool(
+                    self._settings[track].ring_strobe
+                    if ring else self._settings[track].strobe
+                )
+                if ring:
+                    self._settings[track].ring_strobe = on
+                else:
+                    self._settings[track].strobe = on
+            return
+        on = not any(
+            self._controller.state(f.patch.id).get(attribute, 0.0) > 0.0
+            for f in fixtures
+        )
+        if ring:
+            self._settings[track].ring_strobe = on
+        else:
+            self._settings[track].strobe = on
+        self._set_strobe(track, on, attribute)
+
+    def component_strobe_on(self, track: int, *, ring: bool) -> bool:
+        if not self.is_active(track):
+            with self._lock:
+                return bool(
+                    self._settings[track].ring_strobe
+                    if ring else self._settings[track].strobe
+                )
+        attribute = "ring_strobe" if ring else "strobe"
+        return any(
+            self._controller.state(f.patch.id).get(attribute, 0.0) > 0.0
+            for f in self.fixtures(track)
+        )
+
+    def any_strobe_active(self) -> bool:
+        return any(
+            self.component_strobe_on(track, ring=ring)
+            for track in range(1, hw.TRACKS + 1)
+            for ring in (False, True)
+        )
+
+    def flash_component(self, track: int, pressed: bool, *, ring: bool) -> None:
+        if not self.is_active(track):
+            return
+        self._flash(track, pressed, ring=ring)
+
+    def open_component_colour(self, track: int, *, ring: bool) -> None:
+        if self._selected == track and self.ring_selected(track) == ring:
+            self._selected = None
+            self._fx_palette = False
+            return
+        if ring:
+            self._ring_tracks.add(track)
+            self._ring_sections.setdefault(track, 0)
+        elif self.ring_selected(track):
+            self._ring_tracks.discard(track)
+        self._selected = track
+        self._fx_open = False
+        self._position_track = None
+
+    def select_component(self, track: int, *, ring: bool) -> None:
+        if ring:
+            self._ring_tracks.add(track)
+        elif self.ring_selected(track):
+            self._ring_tracks.discard(track)
+        self._fx_track = track
+
     def _pad(self, pad: int) -> None:
+        with self._lock:
+            live_colour_picker = self._live_colour_picker
+        if live_colour_picker is not None:
+            live_colour_picker(pad)
+            with self._lock:
+                self._live_colour_pad = pad
+            return
         if self._position_track is not None:
             self._position_pad(pad)
             return
@@ -1518,6 +1790,31 @@ class Apc40Control:
             else:
                 self._controller.set_values(head, {axis: level})
 
+    def nudge_move(self, track: int, axis: str, delta: float) -> None:
+        if axis not in ("pan", "tilt") or not self.is_active(track):
+            return
+        for fixture in self.fixtures(track):
+            head = fixture.patch.id
+            if axis not in fixture.mode.attributes():
+                continue
+            if self._positions.has_include_zone(head):
+                u, v = self._positions.spot(head)
+                u, v = (
+                    (min(1.0, max(0.0, u + delta)), v)
+                    if axis == "pan"
+                    else (u, min(1.0, max(0.0, v + delta)))
+                )
+                try:
+                    self._positions.set_spot(head, u, v, fade_seconds=0.0)
+                except EXPECTED_ERRORS as error:
+                    logger.warning("APC40 %s for '%s' ignored: %s", axis, head, error)
+            else:
+                level = min(
+                    1.0,
+                    max(0.0, self._controller.state(head)[axis] + delta),
+                )
+                self._controller.set_values(head, {axis: level})
+
     # --- LEDs -------------------------------------------------------------------------------
 
     def leds(self) -> LedState:
@@ -1533,7 +1830,8 @@ class Apc40Control:
                     hw.LED_ON if active and self.strobe_on(track) else hw.LED_OFF
                 )
                 state[("note", track, hw.NOTE_RECORD_ARM)] = (
-                    hw.LED_ON if track in self._held else hw.LED_OFF
+                    hw.LED_ON if self.flash_held(track, ring=self.ring_selected(track))
+                    else hw.LED_OFF
                 )
                 # COLOR pad LED: blinks when color menu is open for this track,
                 # steady ON if a color was set, OFF otherwise.
@@ -1645,6 +1943,12 @@ class Apc40Control:
                     if pad in route and not blink_on:
                         colours[pad] = 0
                 return colours
+            if self._live_colour_picker is not None:
+                return {
+                    pad: 0 if pad == self._live_colour_pad and not blink_on
+                    else hw.colour_pad_velocity(pad)
+                    for pad in range(hw.PAD_COUNT)
+                }
             if self._selected is not None:
                 if self.palette_editing():
                     selected = self.palette_pads()

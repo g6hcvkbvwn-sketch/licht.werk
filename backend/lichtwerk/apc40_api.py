@@ -123,7 +123,7 @@ class Apc40View(BaseModel):
     preview: bool
     strobe_hz: float
     selected: Optional[int]
-    pad_mode: Literal["scenes", "sequences", "colours", "effects", "positions"]
+    pad_mode: Literal["scenes", "sequences", "colours", "live_colours", "effects", "positions"]
     fx_track: Optional[int]
     combo_open: bool
     combo_knob_family: str
@@ -201,6 +201,7 @@ def build_router(
 
     def view() -> Apc40View:
         selected = control.selected()
+        live_colour = control.live_colour_picker_active()
         fx_open = control.fx_open()
         palette_editing = control.palette_editing()
         palette_pads = control.palette_pads() if palette_editing else {}
@@ -238,7 +239,11 @@ def build_router(
         colours = control.pad_colours(blink_on=True, steady_queued=True)
         route = control.route_pads() if position_track is not None else None
         pads = []
-        queued = control.queued_pads() if position_track is None and selected is None and not fx_open else set()
+        queued = (
+            control.queued_pads()
+            if position_track is None and selected is None and not live_colour and not fx_open
+            else set()
+        )
         for pad in range(hw.PAD_COUNT):
             velocity = colours.get(pad, 0)
             entry = PadView(
@@ -255,6 +260,11 @@ def build_router(
                     if pad >= 24 and entry.kind == "zone":
                         zone = control.positions.rig.room_file().zones[pad - 24]
                         entry.explicitly_excluded = zone.id in control.position_assignment(position_track).exclude_zones
+            elif live_colour:
+                entry.kind = "fixture_colour"
+                entry.active = pad == control.live_colour_pad()
+                if pad == hw.WHITE_PAD:
+                    entry.label = "White"
             elif fx_open and selected is None:
                 row, column = divmod(pad, hw.PAD_COLUMNS)
                 if velocity:
@@ -388,6 +398,7 @@ def build_router(
             pad_mode=(
                 "positions" if position_track is not None
                 else "colours" if selected is not None
+                else "live_colours" if live_colour
                 else "effects" if fx_open
                 else control.show_page()
             ),

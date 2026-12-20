@@ -20,7 +20,12 @@ function load(file, dependencies = {}) {
 const display = load("monitorDisplay.ts");
 const projection = load("roomProjection.ts");
 const objects = load("roomObjects.ts");
-const roomModule = load("Room3D.tsx", { "./monitorDisplay": display, "./roomProjection": projection, "./roomObjects": objects });
+const roomModule = load("Room3D.tsx", {
+  "./api": { getXTouchCamera: async () => ({ latest: 0, commands: [] }) },
+  "./monitorDisplay": display,
+  "./roomProjection": projection,
+  "./roomObjects": objects,
+});
 const Room3D = roomModule.default;
 const renderRoom = props => renderToStaticMarkup(React.createElement(roomModule.RoomCameraProvider, null, React.createElement(Room3D, props)));
 

@@ -10,56 +10,64 @@
       "name": "Center of dance floor",
       "x": 3.05,
       "y": 3.35,
-      "z": 0.0
+      "z": 0.0,
+      "object": null
     },
     {
       "id": "floor-left-lower",
       "name": "Left lower corner",
       "x": 1.75,
       "y": 2.45,
-      "z": 0.0
+      "z": 0.0,
+      "object": null
     },
     {
       "id": "floor-left-upper",
       "name": "Left upper corner",
       "x": 1.75,
       "y": 4.2,
-      "z": 0.0
+      "z": 0.0,
+      "object": null
     },
     {
       "id": "floor-right-lower",
       "name": "Right lower corner",
       "x": 4.4,
       "y": 2.45,
-      "z": 0.0
+      "z": 0.0,
+      "object": null
     },
     {
       "id": "floor-right-upper",
       "name": "Right upper corner",
       "x": 4.4,
       "y": 4.2,
-      "z": 0.0
+      "z": 0.0,
+      "object": null
     },
     {
       "id": "disco-ball-rotating",
       "name": "Disco ball rotating",
       "x": 0.65,
       "y": 4.0,
-      "z": 1.05
+      "z": 1.05,
+      "object": null
     },
     {
       "id": "disco-ball-low",
       "name": "Disco ball low",
       "x": 0.45,
       "y": 3.6,
-      "z": 1.22
+      "z": 1.22,
+      "object": null
     },
     {
       "id": "disco-ball-high",
       "name": "Disco ball high",
       "x": 0.45,
       "y": 3.35,
-      "z": 1.63
+      "z": 1.63,
+      "object": null
     }
   ],
   "zones": [
@@ -73,7 +81,8 @@
         "y": 2.3
       },
       "length": 2.87,
-      "width": 2.0
+      "width": 2.0,
+      "thickness": 0.0
     },
     {
       "id": "dj-booth",
@@ -85,7 +94,8 @@
         "y": 0.0
       },
       "length": 3.11,
-      "width": 2.1
+      "width": 2.1,
+      "thickness": 0.0
     },
     {
       "id": "absorber-booth-rechts",
@@ -97,7 +107,8 @@
         "z": 0.93
       },
       "length": 1.2,
-      "width": 1.0
+      "width": 1.0,
+      "thickness": 0.0
     },
     {
       "id": "absorber-booth-links",
@@ -109,7 +120,8 @@
         "z": 0.93
       },
       "length": 1.2,
-      "width": 1.0
+      "width": 1.0,
+      "thickness": 0.0
     },
     {
       "id": "absorber-linke-wand",
@@ -121,7 +133,8 @@
         "z": 0.93
       },
       "length": 1.2,
-      "width": 1.0
+      "width": 1.0,
+      "thickness": 0.0
     },
     {
       "id": "absorber-ru-ckwand-links-neben-tu-r",
@@ -133,7 +146,8 @@
         "z": 0.93
       },
       "length": 1.8,
-      "width": 1.0
+      "width": 1.0,
+      "thickness": 0.0
     },
     {
       "id": "absorber-ru-ckwand-rechts-neben-tu-r",
@@ -145,12 +159,13 @@
         "z": 0.93
       },
       "length": 1.0,
-      "width": 1.0
+      "width": 1.0,
+      "thickness": 0.0
     }
   ],
   "assignments": {
     "moving-head-1": {
-      "aim_target": "floor-left-upper",
+      "aim_target": null,
       "aim_zone": null,
       "include_zones": [
         "absorber-ru-ckwand-rechts-neben-tu-r",
@@ -164,7 +179,7 @@
       "exclude_zones": []
     },
     "moving-head-2": {
-      "aim_target": "floor-right-upper",
+      "aim_target": null,
       "aim_zone": null,
       "include_zones": [
         "absorber-ru-ckwand-rechts-neben-tu-r",
@@ -225,7 +240,7 @@
     },
     "apc40:3": {
       "aim_target": null,
-      "aim_zone": "dancfloor",
+      "aim_zone": null,
       "include_zones": [
         "dancfloor"
       ],
@@ -240,7 +255,7 @@
     },
     "apc40:4": {
       "aim_target": null,
-      "aim_zone": "absorber-ru-ckwand-rechts-neben-tu-r",
+      "aim_zone": null,
       "include_zones": [
         "absorber-ru-ckwand-links-neben-tu-r",
         "absorber-booth-rechts",

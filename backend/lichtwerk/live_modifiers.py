@@ -1,6 +1,7 @@
 """Reversible live-only performance modifiers, independent of stored looks and presets."""
 
 from dataclasses import dataclass
+import colorsys
 from threading import RLock
 from typing import TYPE_CHECKING, Literal
 
@@ -72,6 +73,55 @@ class LiveModifiers:
                 **self._settings.model_dump(),
                 "choices": [{"track": track, "label": label} for track, (label, _) in self._strips.items()],
             }
+
+    def faders(self) -> dict[int, float]:
+        """Continuous values exposed by the X-Touch Live page."""
+        speeds = (0.25, 0.5, 1.0, 2.0, 4.0)
+        with self._lock:
+            tint = self._settings.tint
+            rgb = (
+                tuple(int(tint[index:index + 2], 16) / 255 for index in (1, 3, 5))
+                if tint is not None else (1.0, 1.0, 1.0)
+            )
+            return {
+                1: speeds.index(self._settings.speed) / (len(speeds) - 1),
+                2: speeds.index(self._settings.sequence_speed) / (len(speeds) - 1),
+                3: rgb[0],
+                4: rgb[1],
+                5: rgb[2],
+            }
+
+    def set_fader(self, number: int, level: float) -> None:
+        if not 0.0 <= level <= 1.0:
+            raise ValueError("Live modifier fader values must be between 0 and 1.")
+        speeds = (0.25, 0.5, 1.0, 2.0, 4.0)
+        with self._lock:
+            values = self._settings.model_dump()
+            current = self.faders()
+        if number in (1, 2):
+            name = "speed" if number == 1 else "sequence_speed"
+            values[name] = speeds[round(level * (len(speeds) - 1))]
+        elif number in (3, 4, 5):
+            rgb = [current[index] for index in (3, 4, 5)]
+            rgb[number - 3] = level
+            values["tint"] = "#" + "".join(f"{round(value * 255):02x}" for value in rgb)
+        else:
+            return
+        self.set(ModifierSettings.model_validate(values))
+
+    def set_tint_colour(self, hue: float, saturation: float) -> str:
+        red, green, blue = colorsys.hsv_to_rgb(hue, saturation, 1.0)
+        tint = "#" + "".join(f"{round(value * 255):02x}" for value in (red, green, blue))
+        with self._lock:
+            values = self._settings.model_dump()
+        values["tint"] = tint
+        self.set(ModifierSettings.model_validate(values))
+        return tint
+
+    def reset(self) -> None:
+        with self._lock:
+            exclusions = list(self._settings.excluded_strips)
+        self.set(ModifierSettings(excluded_strips=exclusions))
 
     def set(self, settings: ModifierSettings) -> None:
         unknown = set(settings.excluded_strips) - self._strips.keys()

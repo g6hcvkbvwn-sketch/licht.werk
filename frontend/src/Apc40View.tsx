@@ -365,6 +365,8 @@ export default function Apc40View({ scenes }: Props) {
   const componentName = (s: Apc40Strip | null) => (s?.ring_selected ? "RING" : "BEAM");
   const contextText = state.pad_mode === "positions"
     ? ["POSITIONS", positionStrip?.label ?? "no strip", state.position_mode === "permissions" ? "PERMISSIONS" : "AIM"].join(" | ")
+    : state.pad_mode === "live_colours"
+      ? "LIVE TINT COLOUR | choose a palette colour"
     : state.fx_palette
       ? ["FX PALETTE", selectedStrip?.label ?? "-", componentName(selectedStrip), `${state.colour_fx_palette.length}/8 colours`].join(" | ")
     : fxOpen

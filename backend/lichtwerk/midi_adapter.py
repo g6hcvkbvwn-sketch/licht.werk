@@ -31,6 +31,10 @@ class MidiOutputPort(Protocol):
         """Send a SysEx message; `data` is the bytes between F0 and F7."""
         ...
 
+    def send_pitchwheel(self, channel: int, pitch: int) -> None: ...
+
+    def send_aftertouch(self, channel: int, value: int) -> None: ...
+
     def close(self) -> None: ...
 
 
@@ -89,17 +93,29 @@ class MidoOutput:
     def send_sysex(self, data: list[int]) -> None:
         self._port.send(self._mido.Message("sysex", data=data))
 
+    def send_pitchwheel(self, channel: int, pitch: int) -> None:
+        self._port.send(
+            self._mido.Message("pitchwheel", channel=channel - 1, pitch=pitch)
+        )
+
+    def send_aftertouch(self, channel: int, value: int) -> None:
+        self._port.send(
+            self._mido.Message("aftertouch", channel=channel - 1, value=value)
+        )
+
     def close(self) -> None:
         self._port.close()
 
 
 def to_event(message) -> Optional[MidiEvent]:
-    """Translate a mido message; anything other than note/CC is ignored."""
+    """Translate note, CC and 14-bit pitch-wheel messages; ignore other MIDI traffic."""
     channel = getattr(message, "channel", None)
     if channel is None:
         return None
     if message.type == "control_change":
         return MidiEvent("cc", channel + 1, message.control, message.value)
+    if message.type == "pitchwheel":
+        return MidiEvent("pitch", channel + 1, 0, message.pitch + 8192)
     if message.type == "note_on":
         return MidiEvent("note", channel + 1, message.note, message.velocity)
     if message.type == "note_off":
@@ -164,6 +180,12 @@ class MidiInput:
 
     def send_sysex(self, data: list[int]) -> bool:
         return self._send(lambda out: out.send_sysex(data))
+
+    def send_pitchwheel(self, channel: int, pitch: int) -> bool:
+        return self._send(lambda out: out.send_pitchwheel(channel, pitch))
+
+    def send_aftertouch(self, channel: int, value: int) -> bool:
+        return self._send(lambda out: out.send_aftertouch(channel, value))
 
     def _send(self, action: Callable[[MidiOutputPort], None]) -> bool:
         with self._lock:

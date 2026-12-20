@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 .venv/bin/python -m pip install -q -U pip
 .venv/bin/python -m pip install -q -e . pywebview pyinstaller
+VERSION=$(.venv/bin/python -c 'from lichtwerk import __version__; print(__version__)')
 
 # App icon from the logo
 ICONSET=build/LichtWerk.iconset
@@ -35,5 +36,8 @@ rm -rf dist-app build/pyinstaller
   --distpath dist-app --workpath build/pyinstaller --specpath build \
   packaging/launcher.py
 
+plutil -replace CFBundleShortVersionString -string "$VERSION" dist-app/LichtWerk.app/Contents/Info.plist
+plutil -insert CFBundleVersion -string "$VERSION" dist-app/LichtWerk.app/Contents/Info.plist
+codesign --force --deep --sign - dist-app/LichtWerk.app
 (cd dist-app && ditto -c -k --keepParent LichtWerk.app LichtWerk-macOS-arm64.zip)
 echo "Done: dist-app/LichtWerk.app and dist-app/LichtWerk-macOS-arm64.zip"

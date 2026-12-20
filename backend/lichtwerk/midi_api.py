@@ -27,6 +27,10 @@ class MidiStatus(BaseModel):
     # APC40 MKII ports switched to Alternate Ableton Live mode, and the last setup error.
     apc40_alternate_mode: list[str] = []
     apc40_error: Optional[str] = None
+    x_touch_connected: bool = False
+    x_touch_device: Optional[str] = None
+    x_touch_error: Optional[str] = None
+    x_touch_mode: Optional[str] = None
     learning: Optional[MidiAction] = None
     bindings: list[MidiBinding] = []
     monitor: list[MonitorEntry] = []

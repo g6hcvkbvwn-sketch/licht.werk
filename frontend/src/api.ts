@@ -248,6 +248,17 @@ export async function getUniverse(universe: number): Promise<number[]> {
 export const setPreview = (active: boolean) =>
   request<{ active: boolean }>("/api/preview", { method: "POST", body: JSON.stringify({ active }) });
 
+export type XTouchCameraCommand = {
+  id: number;
+  action: "left" | "right" | "up" | "down" | "zoom";
+  steps: number;
+};
+
+export const getXTouchCamera = (after: number | null) =>
+  request<{ latest: number; commands: XTouchCameraCommand[] }>(
+    `/api/x-touch/camera${after === null ? "" : `?after=${after}`}`,
+  );
+
 export interface MapFixture {
   id: string;
   name: string;
@@ -717,7 +728,7 @@ export interface Apc40State {
   preview: boolean;
   strobe_hz: number;
   selected: number | null;
-  pad_mode: "scenes" | "sequences" | "colours" | "effects" | "positions";
+  pad_mode: "scenes" | "sequences" | "colours" | "live_colours" | "effects" | "positions";
   fx_track: number | null;
   combo_open: boolean;
   combo_knob_family: string;
